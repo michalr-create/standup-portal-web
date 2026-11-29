@@ -3,9 +3,11 @@ const RETRYABLE = new Set([403, 408, 429, 500, 502, 503, 504]);
 const KUPBILECIK_BACKOFF_MS = [2000, 5000, 10000];
 
 export class FetchError extends Error {
-  constructor(readonly url: string, message: string) {
+  readonly url: string;
+  constructor(url: string, message: string) {
     super(`${message} (${url})`);
     this.name = "FetchError";
+    this.url = url;
   }
 }
 

@@ -4,7 +4,7 @@ import { continueCron } from "@/lib/worker/continue";
 import { createWorkerClient, redact } from "@/lib/worker/admin";
 import { readJobCursor, writeJobCursor } from "@/lib/worker/job-state";
 import { invalidatePublicCatalog } from "@/lib/invalidate-catalog";
-import { EVENTS_CATCHUP_SINCE, runEventsChunk, type EventsCursor } from "@/lib/worker/events/events-run";
+import { EVENTS_CATCHUP_SINCE, EVENTS_CHUNK_BUDGET_MS, runEventsChunk, type EventsCursor } from "@/lib/worker/events/events-run";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     }
     const continued = Boolean(inProgress || (current && current.phase !== "done"));
     const writesBefore = continued ? current?.counters.catalog_writes ?? 0 : 0;
-    const result = await runEventsChunk({ client, cursor: continued ? current : null, budgetMs: 600_000 });
+    const result = await runEventsChunk({ client, cursor: continued ? current : null, budgetMs: EVENTS_CHUNK_BUDGET_MS });
     const write = await writeJobCursor(client, "events", result.cursor as unknown as Record<string, unknown>);
     if ((result.cursor.counters.catalog_writes ?? 0) > writesBefore) invalidatePublicCatalog();
     if (!result.done) continueCron(req, result.cursor.runStartedAt);
