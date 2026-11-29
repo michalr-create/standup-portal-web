@@ -1,6 +1,8 @@
-import { RankingiScreen } from "@/app/rankingi/screen";
+import { RankingiScreen, metadata } from "@/app/rankingi/screen";
 
 export const dynamic = "force-dynamic";
+
+export { metadata };
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
