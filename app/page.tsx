@@ -19,7 +19,7 @@ import FilmDeepLink from "./components/FilmDeepLink";
 import JsonLd from "./components/JsonLd";
 import { homePageGraph } from "@/lib/jsonld";
 
-export const revalidate = 120;
+export const revalidate = 3600;
 
 function nowyLabel(n: number): string {
   if (n === 1) return "nowy";

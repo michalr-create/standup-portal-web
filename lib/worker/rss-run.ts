@@ -180,9 +180,9 @@ export async function insertNewItems(input: {
   fetchImpl?: FetchLike;
   now?: Date;
   log?: (line: string) => void;
-}): Promise<number> {
+}): Promise<{ inserted: number; approved: number }> {
   const { client, source, items } = input;
-  if (!items.length) return 0;
+  if (!items.length) return { inserted: 0, approved: 0 };
   const log = input.log ?? console.log;
   const categoryId = await categoryIdForSource(client, source);
   const showId = source.show_id ?? null;
@@ -232,6 +232,7 @@ export async function insertNewItems(input: {
   const needPatterns = rows.some((row) => needsShowPatterns(String(row.url || ""), row.duration_seconds as number | undefined));
   const context = input.context ?? (await loadIngestContext(client, needPatterns));
   const personLists: number[][] = [];
+  let approved = 0;
   for (const row of rows) {
     const decision = decideItem({
       url: String(row.url || ""),
@@ -243,6 +244,7 @@ export async function insertNewItems(input: {
     });
     log(formatDecisionLine(row.external_id, decision, typeof row.duration_seconds === "number" ? row.duration_seconds : null));
     if (decision.status === "approved") {
+      approved += 1;
       row.status = "approved";
       row.category_id = decision.categoryId ?? null;
       if (decision.contentType === "short") {
@@ -290,7 +292,7 @@ export async function insertNewItems(input: {
       throwIfError(write.error);
     }
   }
-  return rows.length;
+  return { inserted: rows.length, approved };
 }
 
 export async function runRssChunk(input: {
@@ -300,7 +302,7 @@ export async function runRssChunk(input: {
   budgetMs?: number;
   now?: Date;
   log?: (line: string) => void;
-}): Promise<{ cursor: RssCursor; done: boolean; checked: number; inserted: number; notModified: number; gaps: RssCursor["gaps"] }> {
+}): Promise<{ cursor: RssCursor; done: boolean; checked: number; inserted: number; approved: number; notModified: number; gaps: RssCursor["gaps"] }> {
   const log = input.log ?? console.log;
   const fetchImpl = input.fetchImpl ?? fetch;
   const deadline = Date.now() + (input.budgetMs ?? 90_000);
@@ -322,6 +324,7 @@ export async function runRssChunk(input: {
   const list = (sources.data ?? []) as SourceRow[];
   let checked = 0;
   let inserted = 0;
+  let approved = 0;
   let notModified = 0;
   if (cursor.sourceIndex >= list.length) cursor.sourceIndex = 0;
   const startedAtZero = cursor.sourceIndex === 0 && !cursor.catchupCompletedAt;
@@ -330,7 +333,7 @@ export async function runRssChunk(input: {
   for (let index = cursor.sourceIndex; index < list.length; index += 1) {
     if (Date.now() >= deadline) {
       cursor.sourceIndex = index;
-      return { cursor, done: false, checked, inserted, notModified, gaps: cursor.gaps };
+      return { cursor, done: false, checked, inserted, approved, notModified, gaps: cursor.gaps };
     }
     const source = list[index]!;
     checked += 1;
@@ -373,7 +376,9 @@ export async function runRssChunk(input: {
     const fresh = newFeedItems(feedItems, known);
     if (fresh.length) {
       try {
-        inserted += await insertNewItems({ client: input.client, source, items: fresh, fetchImpl, now: input.now, log });
+        const wrote = await insertNewItems({ client: input.client, source, items: fresh, fetchImpl, now: input.now, log });
+        inserted += wrote.inserted;
+        approved += wrote.approved;
       } catch (error) {
         log(`   Blad wstawiania: ${error instanceof Error ? error.message : "insert"}`);
         cursor.sourceIndex = index + 1;
@@ -385,7 +390,7 @@ export async function runRssChunk(input: {
   }
   cursor.sourceIndex = 0;
   if (!cursor.catchupCompletedAt) cursor.catchupCompletedAt = (input.now ?? new Date()).toISOString();
-  return { cursor, done: true, checked, inserted, notModified, gaps: cursor.gaps };
+  return { cursor, done: true, checked, inserted, approved, notModified, gaps: cursor.gaps };
 }
 
 export { CATCHUP_SINCE };

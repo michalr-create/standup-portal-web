@@ -3,6 +3,7 @@
 import { getAdminSupabase } from "@/lib/supabase-admin";
 import { requireAuth } from "@/lib/admin-auth";
 import { revalidatePath } from "next/cache";
+import { invalidateCatalogCache } from "@/lib/invalidate-catalog";
 
 // =============================================
 // SOURCES CRUD
@@ -278,6 +279,7 @@ export async function createManualEntry(data: {
     await sb.from("content_tags").insert(rows);
   }
 
+  invalidateCatalogCache();
   revalidatePath("/admin");
   revalidatePath("/");
   return { success: true, id: item.id };
@@ -370,6 +372,7 @@ export async function createPerson(data: {
     person_id: person.id,
   });
 
+  invalidateCatalogCache();
   revalidatePath("/admin/zrodla");
   revalidatePath("/admin/standuperzy");
   revalidatePath("/admin");
@@ -487,6 +490,7 @@ export async function createShow(data: {
     );
   }
 
+  invalidateCatalogCache();
   revalidatePath("/admin/formaty");
   revalidatePath("/formaty");
   return { success: true, show };
@@ -500,6 +504,7 @@ export async function deleteShow(showId: number) {
   const { error } = await sb.from("shows").delete().eq("id", showId);
 
   if (error) return { error: error.message };
+  invalidateCatalogCache();
   revalidatePath("/admin/formaty");
   revalidatePath("/formaty");
   return { success: true };
@@ -515,6 +520,7 @@ export async function updateShowDefaultPeople(showId: number, personIds: number[
       personIds.map((pid) => ({ show_id: showId, person_id: pid }))
     );
   }
+  invalidateCatalogCache();
   revalidatePath("/admin/formaty");
 }
 
@@ -544,6 +550,7 @@ export async function updateShow(showId: number, data: {
     .update(updateData)
     .eq("id", showId);
 
+  invalidateCatalogCache();
   revalidatePath("/admin/formaty");
   revalidatePath("/formaty");
 }
@@ -613,6 +620,7 @@ export async function deleteTag(tagId: number) {
   const { error } = await sb.from("tags").delete().eq("id", tagId);
   if (error) return { error: error.message };
 
+  invalidateCatalogCache();
   revalidatePath("/admin");
   revalidatePath("/admin/tagi");
   return { success: true };

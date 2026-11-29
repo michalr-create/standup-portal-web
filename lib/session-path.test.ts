@@ -18,6 +18,7 @@ test("middleware matcher is the same prefix list and still sets x-pathname", () 
   assert.match(source, /getClaims\(\)/);
   assert.match(source, /shouldRefreshSession/);
   assert.doesNotMatch(source, /matcher:\s*\[\s*"\/:path\*"/);
+  assert.doesNotMatch(source, /\/api/);
   for (const path of ["/admin", "/admin/:path*", "/zaloguj", "/auth/:path*", "/ulubione", "/ulubione/:path*", "/konto", "/konto/:path*", "/zglos", "/zglos/:path*"]) {
     assert.match(source, new RegExp(path.replace(/[/*]/g, "\\$&")));
   }

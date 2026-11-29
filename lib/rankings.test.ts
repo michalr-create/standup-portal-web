@@ -239,7 +239,7 @@ test("home ranking stays on the page and falls back to classics", () => {
 
 test("nav and both pages link the new sections", () => {
   const layout = readFileSync(new URL("../app/layout.tsx", import.meta.url), "utf8");
-  const ranking = readFileSync(new URL("../app/rankingi/page.tsx", import.meta.url), "utf8");
+  const ranking = readFileSync(new URL("../app/rankingi/screen.tsx", import.meta.url), "utf8");
   const nostalgia = readFileSync(new URL("../app/nostalgia/page.tsx", import.meta.url), "utf8");
   const cards = readFileSync(new URL("../app/components/RankingCards.tsx", import.meta.url), "utf8");
   assert.match(layout, /href: "\/rankingi", label: "Rankingi"/);

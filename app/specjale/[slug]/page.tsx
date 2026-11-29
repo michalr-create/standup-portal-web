@@ -21,7 +21,7 @@ import {
 } from "@/lib/seo";
 import { externalHostLabel, getYouTubeId, paidExternalUrl } from "@/lib/youtube";
 
-export const revalidate = 120;
+export const revalidate = 3600;
 
 type Props = {
   params: Promise<{ slug: string }>;

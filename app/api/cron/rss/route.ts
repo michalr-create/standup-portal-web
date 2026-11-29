@@ -3,6 +3,7 @@ import { authorizeCron } from "@/lib/worker/cron-auth";
 import { continueCron } from "@/lib/worker/continue";
 import { createWorkerClient, redact } from "@/lib/worker/admin";
 import { readJobCursor, writeJobCursor } from "@/lib/worker/job-state";
+import { invalidatePublicCatalog } from "@/lib/invalidate-catalog";
 import { CATCHUP_SINCE, emptyRssCursor, runRssChunk, type RssCursor } from "@/lib/worker/rss-run";
 
 export const runtime = "nodejs";
@@ -31,12 +32,14 @@ export async function GET(req: NextRequest) {
       lockedUntil: result.done ? new Date(0).toISOString() : new Date(Date.now() + 4 * 60_000).toISOString(),
     };
     const write = await writeJobCursor(client, "rss", next);
+    if (result.approved > 0) invalidatePublicCatalog();
     if (!result.done) continueCron(req, "rss");
     return NextResponse.json({
       ok: true,
       done: result.done,
       checked: result.checked,
       inserted: result.inserted,
+      approved: result.approved,
       notModified: result.notModified,
       catchupSince: CATCHUP_SINCE,
       catchupCompletedAt: result.cursor.catchupCompletedAt,

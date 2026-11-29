@@ -545,6 +545,9 @@ test("cron routes reuse CRON_SECRET auth and keep the worker schedules", () => {
   const auth = readFileSync(new URL("./cron-auth.ts", import.meta.url), "utf8");
   const cron = readFileSync(new URL("../../vercel.json", import.meta.url), "utf8");
   for (const source of [rss, events, views]) assert.match(source, /authorizeCron/);
+  assert.match(rss, /invalidatePublicCatalog/);
+  assert.match(events, /invalidatePublicCatalog/);
+  assert.match(rss, /result\.approved > 0/);
   assert.match(auth, /CRON_SECRET/);
   assert.match(auth, /secretsMatch/);
   assert.match(auth, /x-cron-secret/);

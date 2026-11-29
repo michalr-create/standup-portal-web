@@ -44,6 +44,8 @@ export const ROBOTS_DISALLOW = [
   "/szukaj",
   "/zglos",
   "/open-mic/dodaj",
+  "/q",
+  "/q/",
 ] as const;
 
 export const SITEMAP_STATIC_PATHS = [
@@ -76,6 +78,7 @@ const SITEMAP_BLOCKED = new Set<string>([
   "/admin",
   "/zglos",
   "/debug",
+  "/q",
 ]);
 
 export const NOINDEX_ROBOTS = {
@@ -308,7 +311,9 @@ export function isBlockedSitemapPath(pathname: string): boolean {
     pathname.startsWith("/auth/") ||
     pathname.startsWith("/konto/") ||
     pathname.startsWith("/api/") ||
-    pathname.startsWith("/open-mic/dodaj")
+    pathname.startsWith("/open-mic/dodaj") ||
+    pathname === "/q" ||
+    pathname.startsWith("/q/")
   );
 }
 

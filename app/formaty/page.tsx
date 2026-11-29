@@ -4,7 +4,7 @@ import FormatCard from "@/app/components/FormatCard";
 import { DEFAULT_GRID_CLASS } from "@/app/components/itemsBrowserLayout";
 import { contentMetadata } from "@/lib/seo";
 
-export const revalidate = 120;
+export const revalidate = 3600;
 
 export async function generateMetadata(): Promise<Metadata> {
   const category = await getCategoryBySlug("formaty");

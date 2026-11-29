@@ -5,7 +5,7 @@ import JsonLd from "@/app/components/JsonLd";
 import EventPlanActions from "@/app/trasy/EventPlanActions";
 import EventPlansProvider from "@/app/trasy/EventPlansProvider";
 import { cityLandingByName } from "@/lib/city-landings";
-import { getPublicEventById } from "@/lib/data";
+import { getPublicEventById, getSitemapEventIds } from "@/lib/data";
 import {
   eventCrumbLabel,
   eventHeading,
@@ -33,7 +33,16 @@ import { analyticsTicketProvider, formatComedianSlugs } from "@/lib/ticket-utm";
 import EventPoster from "@/app/components/EventPoster";
 import TicketOutboundLink from "@/app/components/TicketOutboundLink";
 
-export const revalidate = 120;
+export const revalidate = 1800;
+
+export async function generateStaticParams() {
+  try {
+    const ids = await getSitemapEventIds();
+    return ids.map((id) => ({ id: String(id) }));
+  } catch {
+    return [];
+  }
+}
 
 type Props = {
   params: Promise<{ id: string }>;
