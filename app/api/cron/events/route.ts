@@ -3,7 +3,7 @@ import { authorizeCron } from "@/lib/worker/cron-auth";
 import { continueCron } from "@/lib/worker/continue";
 import { createWorkerClient, redact } from "@/lib/worker/admin";
 import { readJobCursor, writeJobCursor } from "@/lib/worker/job-state";
-import { EVENTS_CATCHUP_SINCE, runEventsChunk, type EventsCursor } from "@/lib/worker/events/events-run";
+import { EVENTS_CATCHUP_SINCE, EVENTS_CHUNK_BUDGET_MS, runEventsChunk, type EventsCursor } from "@/lib/worker/events/events-run";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
     if (inProgress && chain !== current.runStartedAt) {
       return NextResponse.json({ ok: true, skipped: "in_progress", phase: current.phase });
     }
-    const result = await runEventsChunk({ client, cursor: inProgress || (current && current.phase !== "done") ? current : null, budgetMs: 600_000 });
+    const result = await runEventsChunk({ client, cursor: inProgress || (current && current.phase !== "done") ? current : null, budgetMs: EVENTS_CHUNK_BUDGET_MS });
     const write = await writeJobCursor(client, "events", result.cursor as unknown as Record<string, unknown>);
     if (!result.done) continueCron(req, result.cursor.runStartedAt);
     const status = result.done && result.exitCode !== 0 ? 500 : 200;

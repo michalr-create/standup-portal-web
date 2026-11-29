@@ -24,6 +24,10 @@ import { buildMatcher, type PeopleMatcher } from "./people-match.ts";
 import { absorb, indexRows, INACTIVE_PROVIDERS, planShow, type EventDraft, type LinkDraft } from "./plan.ts";
 
 export const EVENTS_CATCHUP_SINCE = "2026-11-22";
+/** One cron invocation. Well under the 800s function limit so a 2414-URL catalog resumes from the cursor. */
+export const EVENTS_CHUNK_BUDGET_MS = 45_000;
+/** Detail pages that actually hit the network. Skips do not count, so a chunk cannot crawl the whole catalog. */
+export const DETAIL_FETCHES_PER_CHUNK = 25;
 const PAGE = 1000;
 const DB_CAP = 400;
 
@@ -553,15 +557,19 @@ async function stepDetails(client: WorkerClient, fetcher: Fetcher, matcher: Peop
   );
   const stored = storedPosterIds(events);
   const shows: ParsedShow[] = [];
+  let fetches = 0;
   while (cursor.detailIndex < cursor.detailIds.length && Date.now() < deadline && !cursor.gaveUp) {
     const eventId = cursor.detailIds[cursor.detailIndex]!;
     const url = cursor.urls[eventId];
+    const needsFetch = Boolean(url) && !stored.has(eventId) && !(known.has(eventId) && cursor.posters[eventId]);
+    if (needsFetch && fetches >= DETAIL_FETCHES_PER_CHUNK) break;
     cursor.detailIndex += 1;
     if (!url) continue;
-    if (stored.has(eventId) || (known.has(eventId) && cursor.posters[eventId])) {
+    if (!needsFetch) {
       bump(cursor, "kupbilecik_detail_skipped");
       continue;
     }
+    fetches += 1;
     try {
       const html = await fetcher.get(url);
       const show = parseEventHtml(html, url, matcher);
@@ -712,6 +720,26 @@ async function finishPosters(client: WorkerClient, cursor: EventsCursor) {
   bump(cursor, "kupbilecik_poster_fills", rows.length);
 }
 
+/**
+ * Python events_run_failed: a full run fails only when nothing was fetched
+ * or Kupbilecik yielded no URLs. Detail-page 403s are a warning.
+ * Successes from this invocation must be included before the check.
+ * A database error (exitCode already 1) is kept. A chunk that is not done
+ * does not fail just because discovery has not stored URLs yet.
+ */
+export function finalizeEventsExit(input: {
+  exitCode: number;
+  successes: number;
+  fetcherSuccesses: number;
+  kupbilecikUrls: number;
+  phaseDone: boolean;
+}): { successes: number; exitCode: number } {
+  const successes = input.successes + input.fetcherSuccesses;
+  if (!input.phaseDone || input.exitCode !== 0) return { successes, exitCode: input.exitCode };
+  const failed = successes === 0 || input.kupbilecikUrls === 0;
+  return { successes, exitCode: failed ? 1 : 0 };
+}
+
 export async function runEventsChunk(input: {
   client: WorkerClient;
   cursor?: EventsCursor | null;
@@ -722,7 +750,7 @@ export async function runEventsChunk(input: {
   const now = input.now ?? new Date();
   const cursor = input.cursor && input.cursor.phase !== "done" ? input.cursor : freshEventsCursor(now);
   cursor.lockedUntil = new Date(Date.now() + 12 * 60_000).toISOString();
-  const deadline = Date.now() + (input.budgetMs ?? 540_000);
+  const deadline = Date.now() + (input.budgetMs ?? EVENTS_CHUNK_BUDGET_MS);
   const checkedAt = cursor.runStartedAt;
   const fetcher = input.fetcher ?? new Fetcher();
   try {
@@ -764,8 +792,6 @@ export async function runEventsChunk(input: {
     }
     if (cursor.phase === "finish" && Date.now() < deadline) {
       await finishPosters(input.client, cursor);
-      const fullFailure = cursor.successes === 0 || Object.keys(cursor.urls).length === 0;
-      if (fullFailure) cursor.exitCode = 1;
       cursor.phase = "done";
     }
   } catch (error) {
@@ -773,7 +799,15 @@ export async function runEventsChunk(input: {
     cursor.exitCode = 1;
     cursor.phase = "done";
   }
-  cursor.successes += fetcher.successes;
+  const settled = finalizeEventsExit({
+    exitCode: cursor.exitCode,
+    successes: cursor.successes,
+    fetcherSuccesses: fetcher.successes,
+    kupbilecikUrls: Object.keys(cursor.urls).length,
+    phaseDone: cursor.phase === "done",
+  });
+  cursor.successes = settled.successes;
+  cursor.exitCode = settled.exitCode;
   return { cursor, done: cursor.phase === "done", exitCode: cursor.exitCode };
 }
 
