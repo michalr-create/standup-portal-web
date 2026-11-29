@@ -221,11 +221,11 @@ test("sitemap lists the seven city URLs and still omits the form and filter quer
 });
 
 test("pages keep the approved copy, crawlable city links, and the existing controls", () => {
-  const page = readFileSync(new URL("../app/open-mic/page.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../app/open-mic/screen.tsx", import.meta.url), "utf8");
   const screen = readFileSync(new URL("../app/open-mic/OpenMicScreen.tsx", import.meta.url), "utf8");
   const cityPage = readFileSync(new URL("../app/open-mic/[miasto]/page.tsx", import.meta.url), "utf8");
   const filters = readFileSync(new URL("../app/open-mic/OpenMicFilters.tsx", import.meta.url), "utf8");
-  const trasy = readFileSync(new URL("../app/trasy/[miasto]/page.tsx", import.meta.url), "utf8");
+  const trasy = readFileSync(new URL("../app/trasy/[miasto]/screen.tsx", import.meta.url), "utf8");
   const middleware = readFileSync(new URL("../middleware.ts", import.meta.url), "utf8");
 
   assert.match(page, /OPEN_MIC_TITLE/);

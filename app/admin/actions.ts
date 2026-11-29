@@ -5,6 +5,7 @@ import { getAdminSupabase } from "@/lib/supabase-admin";
 import { requireAuth } from "@/lib/admin-auth";
 import { syncSpecialSlug } from "@/lib/ensure-special-slug";
 import { revalidatePath } from "next/cache";
+import { invalidateCatalogCache } from "@/lib/invalidate-catalog";
 
 export async function bulkUpdateAndApprove(
   itemsWithTags: { id: number; tagIds: number[] }[],
@@ -34,6 +35,7 @@ export async function bulkUpdateAndApprove(
     await syncSpecialSlug(itemId);
   }
 
+  invalidateCatalogCache();
   revalidatePath("/admin");
   revalidatePath("/");
 }
@@ -48,6 +50,7 @@ export async function approveItem(itemId: number) {
     .eq("id", itemId);
   await syncSpecialSlug(itemId);
 
+  invalidateCatalogCache();
   revalidatePath("/admin");
   revalidatePath("/");
 }
@@ -62,6 +65,7 @@ export async function rejectItem(itemId: number) {
     .eq("id", itemId);
   await syncSpecialSlug(itemId);
 
+  invalidateCatalogCache();
   revalidatePath("/admin");
 }
 
@@ -74,6 +78,7 @@ export async function updateItemCategory(itemId: number, categoryId: number | nu
     .update({ category_id: categoryId })
     .eq("id", itemId);
 
+  invalidateCatalogCache();
   revalidatePath("/admin");
 }
 
@@ -86,6 +91,7 @@ export async function updateItemShow(itemId: number, showId: number | null) {
     .update({ show_id: showId })
     .eq("id", itemId);
 
+  invalidateCatalogCache();
   revalidatePath("/admin");
 }
 
@@ -109,6 +115,7 @@ export async function setItemTags(itemId: number, tagIds: number[]) {
   }
   await syncSpecialSlug(itemId);
 
+  invalidateCatalogCache();
   revalidatePath("/admin");
 }
 
@@ -143,6 +150,7 @@ export async function mergeItems(keepId: number, mergeId: number) {
     })
     .eq("id", mergeId);
 
+  invalidateCatalogCache();
   revalidatePath("/admin");
   revalidatePath("/");
 }
@@ -156,6 +164,7 @@ export async function dismissDuplicate(itemId: number) {
     .update({ possible_duplicate_of: null })
     .eq("id", itemId);
 
+  invalidateCatalogCache();
   revalidatePath("/admin");
 }
 
@@ -280,6 +289,7 @@ if (error || !items) return { items: [], totalCount: 0, personTags: [], allCateg
     .eq("id", itemId);
   await syncSpecialSlug(itemId);
 
+  invalidateCatalogCache();
   revalidatePath("/admin");
   revalidatePath("/");
 }
@@ -413,6 +423,7 @@ export async function toggleFeatured(itemId: number, isFeatured: boolean) {
     }
   }
 
+  invalidateCatalogCache();
   revalidatePath("/admin");
   revalidatePath("/");
 }

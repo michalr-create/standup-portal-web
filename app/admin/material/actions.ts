@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { invalidateCatalogCache } from "@/lib/invalidate-catalog";
 import { requireAuth } from "@/lib/admin-auth";
 import { getAdminSupabase } from "@/lib/supabase-admin";
 import { syncSpecialSlug } from "@/lib/ensure-special-slug";
@@ -13,6 +14,7 @@ import {
 } from "@/lib/material-edit";
 
 function revalidateMaterial() {
+  invalidateCatalogCache();
   revalidatePath("/", "layout");
   revalidatePath("/admin", "layout");
 }

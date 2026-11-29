@@ -27,11 +27,11 @@ test("showCategoryBadge stays on by default and single-category listings turn it
   assert.match(listing, /showCategoryBadge=\{showCategoryBadge\}/);
 
   for (const path of [
-    "standup/page.tsx",
-    "wywiady/page.tsx",
-    "shorts/page.tsx",
-    "kulisy/page.tsx",
-    "roast/page.tsx",
+    "standup/screen.tsx",
+    "wywiady/screen.tsx",
+    "shorts/screen.tsx",
+    "kulisy/screen.tsx",
+    "roast/screen.tsx",
   ]) {
     assert.match(source(path), /showCategoryBadge=\{false\}/);
   }

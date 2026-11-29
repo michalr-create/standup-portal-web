@@ -32,7 +32,7 @@ export default async function CategoryListing({
   countWord: CountWord;
   variant?: ItemsBrowserVariant;
   showCategoryBadge?: boolean;
-  searchParams: Promise<CategoryBrowseSearch>;
+  searchParams: Promise<CategoryBrowseSearch> | CategoryBrowseSearch;
 }) {
   const params = await searchParams;
   const parsed = parseCategoryBrowseSearchParams(params, pathname);

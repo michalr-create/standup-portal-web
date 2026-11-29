@@ -1,7 +1,7 @@
 import { PUBLIC_SLUG } from "./slugify.ts";
 
 /** Repeat views of the same slug skip Supabase for this long. */
-export const ALIAS_REVALIDATE_SECONDS = 120;
+export const ALIAS_REVALIDATE_SECONDS = 3600;
 
 const CACHE_MAX = 400;
 

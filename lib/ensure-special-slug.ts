@@ -1,4 +1,5 @@
 import { revalidatePath } from "next/cache";
+import { invalidateCatalogCache } from "@/lib/invalidate-catalog";
 import { getAdminSupabase } from "@/lib/supabase-admin";
 import {
   canonicalSpecialIds,
@@ -153,6 +154,7 @@ export async function syncSpecialSlug(
     if (error.code === "23505") return { ok: false, error: "Ten slug jest już zajęty." };
     return { ok: false, error: error.message };
   }
+  invalidateCatalogCache();
   if (item.slug) revalidatePath(`/specjale/${item.slug}`);
   if (next) revalidatePath(`/specjale/${next}`);
   revalidatePath("/specjale");

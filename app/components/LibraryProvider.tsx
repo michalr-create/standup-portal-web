@@ -137,6 +137,12 @@ export default function LibraryProvider({ children }: { children: ReactNode }) {
           void (async () => {
             const base = snapshotRef.current;
             let next = base;
+            // Empty lists have nothing to rename. Skipping the server action
+            // keeps anonymous page views off a Fluid function.
+            if (base.people.length === 0 && base.shows.length === 0) {
+              setReady(true);
+              return;
+            }
             try {
               const renames = await renameStoredFavoriteSlugs(base.people, base.shows);
               if (cancelled || runId.current !== id) return;

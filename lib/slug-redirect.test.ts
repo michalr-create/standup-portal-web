@@ -173,7 +173,7 @@ test("sitemap and profile routes publish the current slug only", () => {
   assert.match(standuper, /permanentRedirect\(path\)/);
   assert.match(standuper, /slug=\{person\.slug\}/);
 
-  const format = readFileSync(new URL("../app/format/[slug]/page.tsx", import.meta.url), "utf8");
+  const format = readFileSync(new URL("../app/format/[slug]/screen.tsx", import.meta.url), "utf8");
   assert.match(format, /pathname: `\/format\/\$\{show\.slug\}`/);
   assert.match(format, /slugRedirectPath\("format"/);
   assert.match(format, /permanentRedirect\(path\)/);

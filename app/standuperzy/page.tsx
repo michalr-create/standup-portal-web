@@ -3,7 +3,7 @@ import { getAllPeople, getApprovedItemCountsByPersonId } from "@/lib/data";
 import StanduperzyList from "@/app/components/StanduperzyList";
 import { contentMetadata } from "@/lib/seo";
 
-export const revalidate = 300;
+export const revalidate = 3600;
 
 export const metadata: Metadata = contentMetadata({
   title: "Standuperzy \u2014 katalog polskiego stand-upu",

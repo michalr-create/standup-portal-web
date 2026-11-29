@@ -3,6 +3,7 @@
 import { getAdminSupabase } from "@/lib/supabase-admin";
 import { requireAuth } from "@/lib/admin-auth";
 import { revalidatePath } from "next/cache";
+import { invalidateCatalogCache } from "@/lib/invalidate-catalog";
 
 // =============================================
 // QUICK FETCH (RSS — ostatnie 15)
@@ -492,6 +493,7 @@ export async function backfillDurations(sourceId: number): Promise<{
     }
   }
 
+  invalidateCatalogCache();
   revalidatePath("/admin/zrodla");
   revalidatePath("/admin");
   revalidatePath("/");

@@ -60,7 +60,7 @@ test("trasy standuper filter is one combobox and dates share a row", () => {
   assert.doesNotMatch(filters, /TOP_CITY_LIMIT|chips\.length = 11|Gdynia" \}/);
   assert.doesNotMatch(filters, /Portal|filters\.portal|facets\.portals|providerLabel/);
 
-  const page = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("./screen.tsx", import.meta.url), "utf8");
   const shell = page.slice(page.indexOf("<TrasyFilters"), page.indexOf("</TrasyFilters>"));
   assert.match(shell, /<EventCard/);
   assert.match(shell, /<Pager/);

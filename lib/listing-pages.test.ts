@@ -14,17 +14,17 @@ function between(text: string, start: string, end: string): string {
 }
 
 test("category listings page through one catalog component and a server total", () => {
-  for (const path of ["app/wywiady/page.tsx", "app/shorts/page.tsx", "app/kulisy/page.tsx", "app/roast/page.tsx"]) {
+  for (const path of ["app/wywiady/screen.tsx", "app/shorts/screen.tsx", "app/kulisy/screen.tsx", "app/roast/screen.tsx"]) {
     const page = source(path);
     assert.match(page, /CategoryListing/);
     assert.doesNotMatch(page, /getItemsByCategorySlug\(/);
     assert.doesNotMatch(page, /999/);
   }
 
-  assert.match(source("app/wywiady/page.tsx"), /one: "wywiad", few: "wywiady", many: "wywiad\\u00f3w"/);
-  assert.match(source("app/shorts/page.tsx"), /few: "kr\\u00f3tkie klipy"/);
-  assert.match(source("app/kulisy/page.tsx"), /few: "materia\\u0142y"/);
-  assert.match(source("app/roast/page.tsx"), /few: "roasty"/);
+  assert.match(source("app/wywiady/screen.tsx"), /one: "wywiad", few: "wywiady", many: "wywiad\\u00f3w"/);
+  assert.match(source("app/shorts/screen.tsx"), /few: "kr\\u00f3tkie klipy"/);
+  assert.match(source("app/kulisy/screen.tsx"), /few: "materia\\u0142y"/);
+  assert.match(source("app/roast/screen.tsx"), /few: "roasty"/);
 
   const listing = source("app/components/CategoryListing.tsx");
   assert.match(listing, /getCategoryBrowse/);
@@ -42,7 +42,7 @@ test("category listings page through one catalog component and a server total", 
 });
 
 test("format episodes page with the full total and clamp instead of a 999 cap", () => {
-  const page = source("app/format/[slug]/page.tsx");
+  const page = source("app/format/[slug]/screen.tsx");
   assert.match(page, /getShowEpisodesPage/);
   assert.match(page, /clampListingPage/);
   assert.match(page, /episodes\.total/);
@@ -70,7 +70,7 @@ test("format episodes page with the full total and clamp instead of a 999 cap", 
 });
 
 test("standup, specjale, and trasy keep their filters and use the shared page size", () => {
-  const standup = source("app/standup/page.tsx");
+  const standup = source("app/standup/screen.tsx");
   assert.match(standup, /PUBLIC_LISTING_PAGE_SIZE/);
   assert.match(standup, /listingClampHref/);
   assert.match(standup, /parseCategoryBrowseSearchParams/);
@@ -80,7 +80,7 @@ test("standup, specjale, and trasy keep their filters and use the shared page si
   assert.doesNotMatch(standup, /PAGE_SIZE = 100/);
   assert.doesNotMatch(standup, /999/);
 
-  const specjale = source("app/specjale/page.tsx");
+  const specjale = source("app/specjale/screen.tsx");
   assert.match(specjale, /PUBLIC_LISTING_PAGE_SIZE/);
   assert.match(specjale, /listingClampHref/);
   assert.match(specjale, /parseCategoryBrowseSearchParams/);
@@ -100,7 +100,7 @@ test("standup, specjale, and trasy keep their filters and use the shared page si
   assert.match(browser, /listingCountLabel/);
   assert.doesNotMatch(browser, /<select/);
 
-  const trasy = source("app/trasy/page.tsx");
+  const trasy = source("app/trasy/screen.tsx");
   assert.match(trasy, /PUBLIC_LISTING_PAGE_SIZE/);
   assert.match(trasy, /clampListingPage/);
   assert.match(trasy, /trasyHref/);
