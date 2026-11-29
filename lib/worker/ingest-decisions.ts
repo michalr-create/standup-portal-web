@@ -45,6 +45,8 @@ export type IngestContext = {
   showDefaultPeople: Record<number, number[]>;
   people: PersonRef[];
   shortFormShowIds: Set<number>;
+  /** Phrase → person id. Multi-word aliases (piotrek szumowski) are added to the name index. */
+  aliases?: Record<string, number>;
 };
 export type Decision = {
   status: string;
@@ -191,6 +193,54 @@ function isMidLengthShort(durationSeconds: unknown): boolean {
   return value !== null && value > LEGACY_SHORT_MAX_SECONDS && value <= YOUTUBE_SHORT_MAX_SECONDS;
 }
 
+export function expandPeople(people: PersonRef[], aliases: Record<string, number> = {}): PersonRef[] {
+  const known = new Set(people.map((person) => person.personId));
+  const extra: PersonRef[] = [];
+  for (const [key, personId] of Object.entries(aliases)) {
+    if (!known.has(personId)) continue;
+    const tokens = skeletonTokens(key);
+    if (tokens.length < 2) continue;
+    extra.push({ personId, name: key });
+  }
+  return extra.length ? [...people, ...extra] : people;
+}
+
+export function mentionedPeople(tokens: string[], people: PersonRef[]): number[] {
+  const index = indexPeople(people);
+  const found: number[] = [];
+  let at = 0;
+  while (at < tokens.length) {
+    if (BETWEEN_NAMES.has(tokens[at]!) || GUEST_BOUNDARY.has(tokens[at]!)) {
+      at += 1;
+      continue;
+    }
+    const match = longestPerson(tokens, at, index);
+    if (match && match !== "ambiguous") {
+      found.push(match[0]);
+      at += match[1];
+      continue;
+    }
+    const token = tokens[at]!;
+    const surname = uniqueSurname(token, people);
+    const nextSurname = at + 1 < tokens.length ? uniqueSurname(tokens[at + 1]!, people) : null;
+    // "Wojciech Fiedorczuk": Wojciech is also someone's surname, but the next
+    // token is a different person's surname, so this token is a first name.
+    if (surname != null && token.length >= 4 && (nextSurname == null || nextSurname === surname)) {
+      found.push(surname);
+      at += 1;
+      continue;
+    }
+    at += 1;
+  }
+  return found;
+}
+
+function withTitlePeople(decision: Decision, title: string | null | undefined, people: PersonRef[]): Decision {
+  const extra = mentionedPeople(skeletonTokens(title), people);
+  if (!extra.length) return decision;
+  return { ...decision, personIds: cleanIds(new Set([...decision.personIds, ...extra])) };
+}
+
 export function decideItem(input: {
   url?: string | null;
   title?: string | null;
@@ -199,25 +249,27 @@ export function decideItem(input: {
   sourcePersonIds?: Iterable<unknown>;
   context: IngestContext;
 }): Decision {
+  const people = expandPeople(input.context.people, input.context.aliases ?? {});
+  const context = { ...input.context, people };
   const sourcePeople = cleanIds(input.sourcePersonIds ?? []);
-  if (isShortsUrl(input.url)) return approveShort(input.context, sourcePeople, "short_url");
-  if (isLegacyShortDuration(input.durationSeconds)) return approveShort(input.context, sourcePeople, "short_duration");
+  if (isShortsUrl(input.url)) return withTitlePeople(approveShort(context, sourcePeople, "short_url"), input.title, people);
+  if (isLegacyShortDuration(input.durationSeconds)) return withTitlePeople(approveShort(context, sourcePeople, "short_duration"), input.title, people);
   const midLength = isMidLengthShort(input.durationSeconds);
-  if (midLength && input.sourceShowId != null && !input.context.shortFormShowIds.has(input.sourceShowId)) {
-    return approveShort(input.context, sourcePeople, "short_up_to_3min");
+  if (midLength && input.sourceShowId != null && !context.shortFormShowIds.has(input.sourceShowId)) {
+    return withTitlePeople(approveShort(context, sourcePeople, "short_up_to_3min"), input.title, people);
   }
   const decision = decideShowEpisode({
     title: input.title,
     sourceShowId: input.sourceShowId,
     sourcePeople,
-    context: input.context,
+    context,
     onlyShortForm: midLength,
   });
-  if (midLength && decision.status === "approved" && (decision.showId == null || !input.context.shortFormShowIds.has(decision.showId))) {
-    return approveShort(input.context, sourcePeople, "short_up_to_3min");
+  if (midLength && decision.status === "approved" && (decision.showId == null || !context.shortFormShowIds.has(decision.showId))) {
+    return withTitlePeople(approveShort(context, sourcePeople, "short_up_to_3min"), input.title, people);
   }
   if (midLength && input.sourceShowId == null && decision.reason === "pending_no_rule") {
-    return approveShort(input.context, sourcePeople, "short_up_to_3min");
+    return withTitlePeople(approveShort(context, sourcePeople, "short_up_to_3min"), input.title, people);
   }
   return decision;
 }
@@ -281,7 +333,32 @@ function evaluateShow(
   }
   if (name.length && tokens.join(" ") === name.join(" ") && fold(show.name).length >= MIN_SHOW_NAME_CHARS) {
     if (show.categoryId == null) return { status: "pending", reason: "pending_category_unresolved", showId: show.showId, personIds: [], unknownGuests: [] };
-    return { status: "approved", reason: "show_name_exact", showId: show.showId, categoryId: show.categoryId, personIds: [], unknownGuests: [] };
+    return { status: "approved", reason: "show_name_exact", showId: show.showId, categoryId: show.categoryId, personIds: mentionedPeople(tokens, people), unknownGuests: [] };
+  }
+  return matchShowNameTail(tokens, show, people);
+}
+
+/** "Midas Show #5" is the tail of "Daniel Midas SHOW" plus an episode number. There is no title-alias column. */
+function matchShowNameTail(tokens: string[], show: ShowRef, people: PersonRef[]): Hit | null {
+  const name = showNameTokens(show.name);
+  if (name.join("").length < MIN_SHOW_NAME_CHARS || name.length < 3) return null;
+  const tail = name.slice(1);
+  if (tail.length < 2 || tail.join("").length < MIN_SHOW_NAME_CHARS) return null;
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (!isEpisodeSlot(tokens[index]!)) continue;
+    const start = index - tail.length;
+    if (start < 0 || tokens.slice(start, index).join(" ") !== tail.join(" ")) continue;
+    if (show.categoryId == null) {
+      return { status: "pending", reason: "pending_category_unresolved", showId: show.showId, personIds: [], unknownGuests: [] };
+    }
+    return {
+      status: "approved",
+      reason: "show_name_tail",
+      showId: show.showId,
+      categoryId: show.categoryId,
+      personIds: mentionedPeople(tokens, people),
+      unknownGuests: [],
+    };
   }
   return null;
 }
@@ -308,6 +385,7 @@ function evalEpisode(
   const middle = tokens.slice(bodyAt, end);
   if (blocklisted(middle)) return { status: "pending", reason: "pending_special_or_kulisy", showId: pattern.showId, personIds: [], unknownGuests: [] };
   const [guestIds, unknownGuests] = guestIdsFor(prefix, middle, peopleIndex, rawTitle, people);
+  const mentioned = mentionedPeople(middle, people);
   if (pattern.requireExactMiddle && middle.length) {
     return { status: "pending", reason: "pending_not_plain_episode", showId: pattern.showId, personIds: [], unknownGuests: [] };
   }
@@ -317,7 +395,7 @@ function evalEpisode(
     reason: "show_pattern",
     showId: pattern.showId,
     categoryId: pattern.categoryId,
-    personIds: cleanIds(new Set([...pattern.consistentPersonIds, ...guestIds])),
+    personIds: cleanIds(new Set([...pattern.consistentPersonIds, ...guestIds, ...mentioned])),
     unknownGuests,
   };
 }
@@ -360,9 +438,39 @@ function learnEpisodePattern(show: ShowRef, anchors: EpisodeExample[]): ShowPatt
   });
   if (bases.length < MIN_PATTERN_SUPPORT) return null;
   const literal = episodePatternFromBases(show, name, prefix, bases, false);
+  // A common prefix that continues past the episode number freezes one guest
+  // order ("Z KARTKI # Michał Leja i") and rejects the same show when the
+  // guest is named first. Keep the show name and let "#" be the slot.
+  const slotted = nameFollowedBySlot(prefix, name)
+    ? episodePatternFromBases(
+        show,
+        name,
+        name,
+        basesForPrefix(anchors, tokenLists, name),
+        true,
+      )
+    : null;
+  if (slotted && prefix.length > name.length + 1) return slotted;
   if (literal) return literal;
+  if (slotted) return slotted;
   if (prefix.join(" ") === name.join(" ")) return episodePatternFromBases(show, name, prefix, bases, true);
   return null;
+}
+
+function basesForPrefix(anchors: EpisodeExample[], tokenLists: string[][], prefix: string[]): [EpisodeExample, string[]][] {
+  const bases: [EpisodeExample, string[]][] = [];
+  anchors.forEach((episode, index) => {
+    const tokens = tokenLists[index]!;
+    if (prefix.length && tokens.slice(0, prefix.length).join(" ") !== prefix.join(" ")) return;
+    bases.push([episode, tokens]);
+  });
+  return bases;
+}
+
+function nameFollowedBySlot(prefix: string[], name: string[]): boolean {
+  if (!name.length || prefix.slice(0, name.length).join(" ") !== name.join(" ")) return false;
+  const next = prefix[name.length];
+  return next != null && isEpisodeSlot(next);
 }
 
 function episodePatternFromBases(

@@ -1,6 +1,8 @@
 import { throwIfError, type WorkerClient } from "./admin.ts";
+import { PEOPLE_ALIASES } from "./events/people-aliases.ts";
 import {
   decideItem,
+  expandPeople,
   formatDecisionLine,
   learnPatterns,
   needsShowPatterns,
@@ -100,9 +102,12 @@ async function loadIngestContext(client: WorkerClient, withPatterns: boolean): P
     .filter((row) => row.id != null && row.is_active !== false)
     .map((row) => ({ showId: Number(row.id), name: String(row.name || ""), categoryId: row.category_id == null ? null : Number(row.category_id) }));
   const peopleRows = await paged(client, (from, to) => client.from("people").select("id, name").range(from, to));
-  const people: PersonRef[] = peopleRows
-    .filter((row) => row.id != null && row.name)
-    .map((row) => ({ personId: Number(row.id), name: String(row.name) }));
+  const people: PersonRef[] = expandPeople(
+    peopleRows
+      .filter((row) => row.id != null && row.name)
+      .map((row) => ({ personId: Number(row.id), name: String(row.name) })),
+    PEOPLE_ALIASES,
+  );
   const defaultRows = await paged(client, (from, to) => client.from("show_default_people").select("show_id, person_id").range(from, to));
   const defaults: Record<number, number[]> = {};
   for (const row of defaultRows) {

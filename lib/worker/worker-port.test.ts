@@ -371,6 +371,173 @@ test("view refresh skips Shorts and snapshots one row per item per UTC day", () 
   ]);
 });
 
+test("catch-up titles match the show and tag the people named in them", () => {
+  const shows = [
+    { showId: 20, name: "Z KARTKI (Michał Leja)", categoryId: null },
+    { showId: 27, name: "Daniel Midas SHOW", categoryId: 2 },
+    { showId: 6, name: "Nieporozumienie (Bartosz Zalewski)", categoryId: null },
+    { showId: 30, name: "10 PYTAŃ (Adam Sobaniec)", categoryId: 2 },
+  ];
+  const people = [
+    { personId: 58, name: "Michał Leja" },
+    { personId: 99, name: "Błażej Krajewski" },
+    { personId: 63, name: "Daniel Midas" },
+    { personId: 34, name: "Kuba Śliwka" },
+    { personId: 8, name: "Bartosz Zalewski" },
+    { personId: 21, name: "Mieszko Minkiewicz" },
+    { personId: 87, name: "Adam Sobaniec" },
+    { personId: 62, name: "Wojtek Fiedorczuk" },
+    { personId: 20, name: "Cezary Ponttefski" },
+    { personId: 28, name: "Karol Kopiec" },
+    { personId: 11, name: "Sebastian Rejent" },
+    { personId: 4, name: "Piotr Szumowski" },
+  ];
+  const kartki = [
+    `"Z KARTKI" #60: Katarzyna Piasecka i Michał Leja | Impro Stand-up 2026`,
+    `"Z KARTKI" #58: Kuba Rafalski i Michał Leja | Impro Stand-up 2026`,
+    `"Z KARTKI" #54: Michał Leja i Adam Sobaniec | Impro Stand-up 2026`,
+    `"Z KARTKI" #52: Michał Leja i Dawid Myśliwiec | Impro Stand-up 2026`,
+    `"Z KARTKI" #51: Michał Leja i Janusz Pietruszka | Impro stand-up 2025`,
+    `"Z KARTKI" #50: Michał Leja, Marcel Bieńkowski, Martyna Podwysocka | Impro stand-up 2025`,
+  ].map((title, index) => ({
+    showId: 20,
+    title,
+    categoryId: 2,
+    publishedAt: `2026-08-${String(index + 1).padStart(2, "0")}`,
+    personIds: [58],
+    durationSeconds: 4000,
+    contentType: "video",
+  }));
+  const midas = [
+    ["2026-10-22", "MARGARETA i MOHAMED #2 | Daniel Midas | Kochaj albo wróć", 5],
+    ["2026-10-17", "MARGARETA i MOHAMED #1 | Daniel Midas | Kochaj albo wróć", 5],
+    ["2026-02-27", "ARESZTOWANY NA SCENIE, ale to stand-up | Daniel Midas Show #4", 2],
+    ["2025-08-29", "FAME MMA, ale to STAND-UP | Daniel Midas Show #3", 2],
+    ["2025-04-06", "NAJGORSZE KOMENTARZE | Daniel Midas SHOW #2", 2],
+    ["2025-01-01", "Daniel Midas SHOW #1 | PRZYSZEDŁ NA RANDKĘ Z MAMĄ", 2],
+  ].map(([publishedAt, title, categoryId]) => ({
+    showId: 27,
+    title: String(title),
+    categoryId: Number(categoryId),
+    publishedAt: String(publishedAt),
+    personIds: [63],
+    durationSeconds: 1000,
+    contentType: "video",
+  }));
+  const nie = [
+    "Nieporozumienie 109: Bartosz Młynarski feat. Bartosz Zalewski",
+    "Nieporozumienie 88: Olga Drenda (Wersja Video)",
+    "Nieporozumienie 108: Kuba Wu feat. Maks Rosa",
+    "Nieporozumienie 87: Łukasz Kowalski (Re-up: Wersja Video)",
+  ].map((title, index) => ({
+    showId: 6,
+    title,
+    categoryId: 2,
+    publishedAt: `2026-07-0${index + 1}`,
+    personIds: [8],
+    durationSeconds: 3000,
+    contentType: "video",
+  }));
+  const pyt = [
+    "10 PYTAŃ - Adam Sobaniec i Kacper Ruciński | Odc.10 | Stand-up 2026",
+    "10 PYTAŃ - Adam Sobaniec i Ryszard Mazur | Odc.9 | Stand-up 2026",
+    "10 PYTAŃ - Adam Sobaniec i Sebastian Rejent | Odc.8 | Stand-up 2026",
+    "10 PYTAŃ - Adam Sobaniec i Piotr Zola Szulowski | Odc.7 | Stand-up 2026",
+    "10 PYTAŃ - Adam Sobaniec i Michał Leja | Odc.6 | Stand-up 2026",
+  ].map((title, index) => ({
+    showId: 30,
+    title,
+    categoryId: 2,
+    publishedAt: `2026-06-0${index + 1}`,
+    personIds: [87],
+    durationSeconds: 4000,
+    contentType: "video",
+  }));
+  const patterns = learnPatterns(shows, [...kartki, ...midas, ...nie, ...pyt], people);
+  const context = {
+    shortsCategoryId: 4,
+    shows,
+    patterns,
+    showDefaultPeople: {},
+    people,
+    shortFormShowIds: new Set<number>(),
+  };
+  const watch = "https://www.youtube.com/watch?v=abcdefghijk";
+  const kartkiHit = decideItem({
+    url: watch,
+    title: '"Z KARTKI" #61: Błażej Krajewski i Michał Leja | Impro Stand-up 2026',
+    durationSeconds: 4350,
+    sourceShowId: null,
+    sourcePersonIds: [],
+    context,
+  });
+  assert.equal(kartkiHit.status, "approved");
+  assert.equal(kartkiHit.showId, 20);
+  assert.equal(kartkiHit.categoryId, 2);
+  assert.deepEqual(kartkiHit.personIds, [58, 99]);
+
+  const midasHit = decideItem({
+    url: watch,
+    title: "DIETY NIE DZIAŁAJĄ | Midas Show #5",
+    durationSeconds: 1070,
+    sourceShowId: null,
+    sourcePersonIds: [],
+    context,
+  });
+  assert.equal(midasHit.status, "approved");
+  assert.equal(midasHit.reason, "show_name_tail");
+  assert.equal(midasHit.showId, 27);
+  assert.deepEqual(midasHit.personIds, [63]);
+
+  const nieHit = decideItem({
+    url: watch,
+    title: "Nieporozumienie 89: Kuba Śliwka (Wersja Video)",
+    durationSeconds: 4337,
+    sourceShowId: null,
+    sourcePersonIds: [8],
+    context,
+  });
+  assert.equal(nieHit.status, "approved");
+  assert.equal(nieHit.showId, 6);
+  assert.deepEqual(nieHit.personIds, [8, 34]);
+
+  const pytHit = decideItem({
+    url: watch,
+    title: "10 PYTAŃ - Adam Sobaniec i Mieszko Minkiewicz | Odc.11 | Stand-up 2026",
+    durationSeconds: 5164,
+    sourceShowId: null,
+    sourcePersonIds: [],
+    context,
+  });
+  assert.equal(pytHit.status, "approved");
+  assert.equal(pytHit.showId, 30);
+  assert.deepEqual(pytHit.personIds, [21, 87]);
+
+  const shorts = [
+    ["Wojciech Fiedorczuk - Służba zdrowia", 62],
+    ["Cezary Ponttefski - Jazda z k******", 20],
+    ["Karol Kopiec - Najlepszy seks", 28],
+    ["Sebastian Rejent - Zmyłki", 11],
+    ["Cezary Ponttefski - Technikum", 20],
+    ["Piotrek Szumowski - Lenistwo", 4],
+    ["Wojtek Fiedorczuk - Komedia bez słów", 62],
+  ] as const;
+  for (const [title, personId] of shorts) {
+    const decision = decideItem({
+      url: "https://www.youtube.com/shorts/abcdefghijk",
+      title,
+      durationSeconds: 50,
+      sourceShowId: null,
+      sourcePersonIds: [],
+      context,
+    });
+    assert.equal(decision.status, "approved", title);
+    assert.equal(decision.contentType, "short", title);
+    assert.equal(decision.showId, null, title);
+    assert.deepEqual(decision.personIds, [personId], title);
+  }
+});
+
 test("cron routes reuse CRON_SECRET auth and keep the worker schedules", () => {
   const rss = readFileSync(new URL("../../app/api/cron/rss/route.ts", import.meta.url), "utf8");
   const events = readFileSync(new URL("../../app/api/cron/events/route.ts", import.meta.url), "utf8");
