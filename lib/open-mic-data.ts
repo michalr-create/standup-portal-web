@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import {
   sampleOpenMicCatalog,
   toOpenMicCycle,
@@ -5,6 +6,7 @@ import {
   type OpenMicCycle,
   type OpenMicDate,
 } from "@/lib/open-mics";
+import { CATALOG_CACHE_TAG, SCHEDULE_REVALIDATE_SECONDS } from "@/lib/cache-policy";
 import { supabase } from "@/lib/supabase";
 
 /**
@@ -36,10 +38,8 @@ function previewCatalog(now: Date): OpenMicCatalog | null {
   return null;
 }
 
-export async function getOpenMicCatalog(now = new Date()): Promise<OpenMicCatalog> {
-  const preview = previewCatalog(now);
-  if (preview) return preview;
-
+async function loadOpenMicCatalog(bucket: number): Promise<OpenMicCatalog> {
+  const now = new Date(bucket * SCHEDULE_REVALIDATE_SECONDS * 1000);
   try {
     const [cycleRes, dateRes] = await Promise.all([
       supabase
@@ -75,6 +75,27 @@ export async function getOpenMicCatalog(now = new Date()): Promise<OpenMicCatalo
     return { ok: true, cycles, dates };
   } catch {
     console.error("Błąd pobierania open miców");
+    return { ok: false, cycles: [], dates: [] };
+  }
+}
+
+const openMicCatalogCached = unstable_cache(
+  async (bucket: number) => {
+    const catalog = await loadOpenMicCatalog(bucket);
+    if (!catalog.ok) throw new Error("open mic catalog");
+    return catalog;
+  },
+  ["open-mic-catalog-v1"],
+  { revalidate: SCHEDULE_REVALIDATE_SECONDS, tags: [CATALOG_CACHE_TAG] },
+);
+
+export async function getOpenMicCatalog(now = new Date()): Promise<OpenMicCatalog> {
+  const preview = previewCatalog(now);
+  if (preview) return preview;
+  const bucket = Math.floor(now.getTime() / (SCHEDULE_REVALIDATE_SECONDS * 1000));
+  try {
+    return await openMicCatalogCached(bucket);
+  } catch {
     return { ok: false, cycles: [], dates: [] };
   }
 }

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getPersonBySlug, getItemsByPersonSlug, getDefaultShowsForPerson, countUpcomingEventsForPerson, getPersonYouTubeUrls } from "@/lib/data";
+import { getAllPeople, getPersonBySlug, getItemsByPersonSlug, getDefaultShowsForPerson, countUpcomingEventsForPerson, getPersonYouTubeUrls } from "@/lib/data";
 import { contentMetadata } from "@/lib/seo";
 import JsonLd from "@/app/components/JsonLd";
 import { personPageGraph } from "@/lib/jsonld";
@@ -19,7 +19,16 @@ import ProfilePortrait, { ProfilePortraitCredit } from "./ProfilePortrait";
 import ProfileTour from "./ProfileTour";
 import ProfileVisit from "./ProfileVisit";
 
-export const revalidate = 120;
+export const revalidate = 3600;
+
+export async function generateStaticParams() {
+  try {
+    const people = await getAllPeople();
+    return people.map((person) => ({ slug: person.slug }));
+  } catch {
+    return [];
+  }
+}
 
 type Props = {
   params: Promise<{ slug: string }>;

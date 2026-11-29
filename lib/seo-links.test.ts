@@ -92,7 +92,7 @@ function crumbs(page: string): string {
 
 test("profile and format pages show the same crumb trail above the header", () => {
   const profile = source("../app/standuper/[slug]/page.tsx");
-  const format = source("../app/format/[slug]/page.tsx");
+  const format = source("../app/format/[slug]/screen.tsx");
 
   for (const page of [profile, format]) {
     const navAt = page.indexOf('aria-label="Okruszki"');
@@ -131,7 +131,7 @@ test("profile and format pages show the same crumb trail above the header", () =
 });
 
 test("a city landing lists every upcoming comedian below the calendar", () => {
-  const page = source("../app/trasy/[miasto]/page.tsx");
+  const page = source("../app/trasy/[miasto]/screen.tsx");
   const data = source("./data.ts");
   const start = data.indexOf("export async function getTrasyListing");
   assert.ok(start > 0);

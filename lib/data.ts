@@ -1,5 +1,6 @@
 import { unstable_cache } from "next/cache";
 import { cache } from "react";
+import { CATALOG_CACHE_TAG, PUBLIC_REVALIDATE_SECONDS, SCHEDULE_REVALIDATE_SECONDS, SEARCH_REVALIDATE_SECONDS } from "@/lib/cache-policy";
 import {
   cityPerformerLinks,
   eventFacets,
@@ -382,7 +383,7 @@ export async function getItemsByShowSlug(slug: string, limit = 100): Promise<Ite
   return hydrateItems(merged.slice(0, limit));
 }
 
-const PROFILE_REVALIDATE_SECONDS = 120;
+const PROFILE_REVALIDATE_SECONDS = PUBLIC_REVALIDATE_SECONDS;
 
 type Embedded<T> = T | T[] | null | undefined;
 
@@ -698,14 +699,21 @@ export async function getShowHosts(showId: number): Promise<Person[]> {
 // =================================================================
 // QUERY: lista wszystkich aktywnych standuperów (do sidebara)
 // =================================================================
-export async function getAllPeople(): Promise<Person[]> {
-  const { data } = await supabase
-    .from("people")
-    .select("id, name, slug, bio, photo_url, role")
-    .eq("is_active", true)
-    .order("name");
+const allPeopleCached = unstable_cache(
+  async (): Promise<Person[]> => {
+    const { data } = await supabase
+      .from("people")
+      .select("id, name, slug, bio, photo_url, role")
+      .eq("is_active", true)
+      .order("name");
+    return data || [];
+  },
+  ["all-active-people-v1"],
+  { revalidate: PUBLIC_REVALIDATE_SECONDS, tags: [CATALOG_CACHE_TAG] },
+);
 
-  return data || [];
+export async function getAllPeople(): Promise<Person[]> {
+  return allPeopleCached();
 }
 
 type PersonItemCountRow = {
@@ -726,7 +734,7 @@ function approvedCountFromRow(row: PersonItemCountRow): number {
 // Agregat PostgREST: content_items musi być w select, inaczej filtr statusu nie wchodzi do count.
 const PERSON_COUNT_PAGE = 1000;
 
-export const getApprovedItemCountsByPersonId = cache(async (): Promise<Map<number, number>> => {
+async function loadApprovedItemCounts(): Promise<Array<[number, number]>> {
   const counts = new Map<number, number>();
 
   for (let offset = 0; ; offset += PERSON_COUNT_PAGE) {
@@ -752,7 +760,16 @@ export const getApprovedItemCountsByPersonId = cache(async (): Promise<Map<numbe
     if (rows.length < PERSON_COUNT_PAGE) break;
   }
 
-  return counts;
+  return [...counts.entries()];
+}
+
+const approvedItemCountsCached = unstable_cache(loadApprovedItemCounts, ["approved-item-counts-v1"], {
+  revalidate: PUBLIC_REVALIDATE_SECONDS,
+  tags: [CATALOG_CACHE_TAG],
+});
+
+export const getApprovedItemCountsByPersonId = cache(async (): Promise<Map<number, number>> => {
+  return new Map(await approvedItemCountsCached());
 });
 
 // =================================================================
@@ -794,7 +811,7 @@ function firstPublishedAt(items: ShowLatestEpisodeRow["content_items"]): string 
 
 // Aktywne formaty z datą ostatniego zatwierdzonego odcinka (bez shortów).
 // Nazwy zostają A–Z; stopka i menu sortują po latestDate w footerShows.
-export const getShowsWithLatestEpisode = cache(async (): Promise<ShowLatestEpisode[]> => {
+const loadShowsWithLatestEpisode = unstable_cache(async (): Promise<ShowLatestEpisode[]> => {
   const { data: shortsCat } = await supabase
     .from("categories")
     .select("id")
@@ -833,7 +850,9 @@ export const getShowsWithLatestEpisode = cache(async (): Promise<ShowLatestEpiso
     slug: row.slug,
     latestDate: firstPublishedAt(row.content_items),
   }));
-});
+}, ["shows-latest-episode-v1"], { revalidate: PUBLIC_REVALIDATE_SECONDS, tags: [CATALOG_CACHE_TAG] });
+
+export const getShowsWithLatestEpisode = cache(async (): Promise<ShowLatestEpisode[]> => loadShowsWithLatestEpisode());
 
 // =================================================================
 // QUERY: shows w danej kategorii
@@ -904,7 +923,7 @@ function excludeShortsFromNowe<Q>(query: Q, shortsCatId: number | null): Q {
   return next.not("url", "ilike", `%${HOME_NOWE_SHORTS_URL_MATCH}%`) as unknown as Q;
 }
 
-export async function getRecentItems(days = 7, minItems = 3, maxDays = 30): Promise<Item[]> {
+async function loadRecentItems(days = 7, minItems = 3, maxDays = 30): Promise<Item[]> {
   // Lookup sluga lapie przemianowany wiersz Shorts; id 4 i tak jest stosowane.
   const { data: shortsCat } = await supabase
     .from("categories")
@@ -961,10 +980,20 @@ export async function getRecentItems(days = 7, minItems = 3, maxDays = 30): Prom
   return hydrateItems(data || []);
 }
 
+const recentItemsCached = unstable_cache(
+  async (days: number, minItems: number, maxDays: number) => loadRecentItems(days, minItems, maxDays),
+  ["recent-items-v1"],
+  { revalidate: PUBLIC_REVALIDATE_SECONDS, tags: [CATALOG_CACHE_TAG] },
+);
+
+export async function getRecentItems(days = 7, minItems = 3, maxDays = 30): Promise<Item[]> {
+  return recentItemsCached(days, minItems, maxDays);
+}
+
 // =================================================================
 // QUERY: polecane (is_featured = true)
 // =================================================================
-export async function getFeaturedItems(limit = HOME_FEATURED_LIMIT): Promise<Item[]> {
+async function loadFeaturedItems(limit = HOME_FEATURED_LIMIT): Promise<Item[]> {
   const capped = Math.min(
     HOME_FEATURED_LIMIT,
     Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : HOME_FEATURED_LIMIT,
@@ -983,6 +1012,20 @@ export async function getFeaturedItems(limit = HOME_FEATURED_LIMIT): Promise<Ite
   if (error || !data) return [];
   const rows = data.map(({ featured_at: _featuredAt, ...item }) => item);
   return hydrateItems(rows);
+}
+
+const featuredItemsCached = unstable_cache(
+  async (limit: number) => loadFeaturedItems(limit),
+  ["featured-items-v1"],
+  { revalidate: PUBLIC_REVALIDATE_SECONDS, tags: [CATALOG_CACHE_TAG] },
+);
+
+export async function getFeaturedItems(limit = HOME_FEATURED_LIMIT): Promise<Item[]> {
+  const capped = Math.min(
+    HOME_FEATURED_LIMIT,
+    Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : HOME_FEATURED_LIMIT,
+  );
+  return featuredItemsCached(capped);
 }
 
 // =================================================================
@@ -1069,9 +1112,19 @@ export async function getItemsByTagSlugPage(
   };
 }
 
+const itemsByTagCached = unstable_cache(
+  async (tagSlug: string, limit: number, offset: number) => {
+    const { items } = await getItemsByTagSlugPage(tagSlug, limit, offset);
+    return items;
+  },
+  ["items-by-tag-v1"],
+  { revalidate: PUBLIC_REVALIDATE_SECONDS, tags: [CATALOG_CACHE_TAG] },
+);
+
 export async function getItemsByTagSlug(tagSlug: string, limit = 10, offset = 0): Promise<Item[]> {
-  const { items } = await getItemsByTagSlugPage(tagSlug, limit, offset);
-  return items;
+  const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.floor(limit)) : 10;
+  const safeOffset = Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0;
+  return itemsByTagCached(tagSlug, safeLimit, safeOffset);
 }
 
 // =================================================================
@@ -1176,7 +1229,7 @@ async function scanEpisodeStamps(
   return null;
 }
 
-export async function getShowEpisodesPage(
+async function loadShowEpisodesPage(
   slug: string,
   limit = PUBLIC_LISTING_PAGE_SIZE,
   offset = 0,
@@ -1235,6 +1288,22 @@ export async function getShowEpisodesPage(
     items: await hydrateItems(ordered),
     total: window.total,
   };
+}
+
+const showEpisodesCached = unstable_cache(
+  async (slug: string, limit: number, offset: number) => loadShowEpisodesPage(slug, limit, offset),
+  ["show-episodes-v1"],
+  { revalidate: PUBLIC_REVALIDATE_SECONDS, tags: [CATALOG_CACHE_TAG] },
+);
+
+export async function getShowEpisodesPage(
+  slug: string,
+  limit = PUBLIC_LISTING_PAGE_SIZE,
+  offset = 0,
+): Promise<PagedItems> {
+  const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.floor(limit)) : PUBLIC_LISTING_PAGE_SIZE;
+  const safeOffset = Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0;
+  return showEpisodesCached(slug, safeLimit, safeOffset);
 }
 
 const SITEMAP_LINK_PAGE = 1000;
@@ -1530,7 +1599,7 @@ function normalizeBrowseQuery(query: CategoryBrowseQuery) {
   };
 }
 
-export async function getCategoryBrowse(slug: string, query: CategoryBrowseQuery = {}): Promise<CategoryBrowse> {
+async function loadCategoryBrowse(slug: string, query: CategoryBrowseQuery = {}): Promise<CategoryBrowse> {
   const empty: CategoryBrowse = { items: [], total: 0, people: [], tags: [] };
   const { limit, offset, personSlug, tagSlug, search } = normalizeBrowseQuery(query);
 
@@ -1540,7 +1609,8 @@ export async function getCategoryBrowse(slug: string, query: CategoryBrowseQuery
     tagSlug ? findTagId(tagSlug, false) : Promise.resolve(null),
   ]);
   const cat = catRes.data;
-  if (catRes.error || !cat) return empty;
+  if (catRes.error) throw new Error("category browse");
+  if (!cat) return empty;
 
   const tagIds = browseTagIds(null, [personTagId, contentTagId]);
   const invalid = (personSlug && personTagId == null) || (tagSlug && contentTagId == null);
@@ -1552,6 +1622,30 @@ export async function getCategoryBrowse(slug: string, query: CategoryBrowseQuery
       : pageFilteredItems({ categoryId: cat.id, tagIds, search }, limit, offset),
   ]);
   return { items: page.items, total: page.total, people, tags };
+}
+
+const categoryBrowseCached = unstable_cache(
+  async (slug: string, limit: number, offset: number, personSlug: string, tagSlug: string, search: string) =>
+    loadCategoryBrowse(slug, { limit, offset, personSlug, tagSlug, search }),
+  ["category-browse-v1"],
+  { revalidate: PUBLIC_REVALIDATE_SECONDS, tags: [CATALOG_CACHE_TAG] },
+);
+
+export async function getCategoryBrowse(slug: string, query: CategoryBrowseQuery = {}): Promise<CategoryBrowse> {
+  const normalized = normalizeBrowseQuery(query);
+  try {
+    return await categoryBrowseCached(
+      slug,
+      normalized.limit,
+      normalized.offset,
+      normalized.personSlug,
+      normalized.tagSlug,
+      normalized.search,
+    );
+  } catch (error) {
+    console.error("Blad pobierania kategorii:", error);
+    return { items: [], total: 0, people: [], tags: [] };
+  }
 }
 
 const FACET_ID_PAGE = 1000;
@@ -1857,7 +1951,7 @@ function showCountsByCategory(rows: readonly { category_id: number | null }[]): 
   return counts;
 }
 
-export async function searchAll(
+async function loadSearchAll(
   q: string,
   options?: { categorySlug?: string | null; page?: number; pageSize?: number },
 ): Promise<SearchAllResult> {
@@ -1980,10 +2074,33 @@ export async function searchAll(
   };
 }
 
+const searchAllCached = unstable_cache(
+  async (q: string, categorySlug: string, page: number, pageSize: number) =>
+    loadSearchAll(q, { categorySlug: categorySlug || null, page, pageSize }),
+  ["search-all-v1"],
+  { revalidate: SEARCH_REVALIDATE_SECONDS, tags: [CATALOG_CACHE_TAG] },
+);
+
+export async function searchAll(
+  q: string,
+  options?: { categorySlug?: string | null; page?: number; pageSize?: number },
+): Promise<SearchAllResult> {
+  const term = q.trim();
+  if (!term) return loadSearchAll(q, options);
+  const pageSize = Number.isFinite(options?.pageSize)
+    ? Math.max(1, Math.floor(options?.pageSize ?? SEARCH_RESULT_LIMIT))
+    : SEARCH_RESULT_LIMIT;
+  const page = Number.isFinite(options?.page) ? Math.max(1, Math.floor(options?.page ?? 1)) : 1;
+  const categorySlug = options?.categorySlug?.trim().toLowerCase() ?? "";
+  return searchAllCached(term, categorySlug, page, pageSize);
+}
+
 // =================================================================
 // QUERY: najnowsze odcinki z kazdego show (do sekcji Formaty)
+// One full episode read per show. Cached so the home page and /formaty
+// share a single scan per hour instead of repeating it on every render.
 // =================================================================
-export async function getLatestPerShow(limit = 3): Promise<{ show: Show; items: Item[]; totalCount: number; latestDate: string | null }[]> {
+async function loadLatestPerShow(limit = 3): Promise<{ show: Show; items: Item[]; totalCount: number; latestDate: string | null }[]> {
   const shows = await getAllShows();
   const results: { show: Show; items: Item[]; totalCount: number; latestDate: string | null }[] = [];
 
@@ -2006,6 +2123,17 @@ export async function getLatestPerShow(limit = 3): Promise<{ show: Show; items: 
   });
 
   return results;
+}
+
+const latestPerShowCached = unstable_cache(
+  async (limit: number) => loadLatestPerShow(limit),
+  ["latest-per-show-v1"],
+  { revalidate: PUBLIC_REVALIDATE_SECONDS, tags: [CATALOG_CACHE_TAG] },
+);
+
+export async function getLatestPerShow(limit = 3): Promise<{ show: Show; items: Item[]; totalCount: number; latestDate: string | null }[]> {
+  const size = Number.isFinite(limit) ? Math.max(1, Math.floor(limit)) : 3;
+  return latestPerShowCached(size);
 }
 
 // `people!events_person_id_fkey` is the legacy headliner. `event_people` is the
@@ -2194,6 +2322,24 @@ export async function getTrasyListing(
   now = new Date(),
   options?: { nationalCatalog?: boolean },
 ): Promise<TrasyListing> {
+  const fresh = (options as { fresh?: boolean } | undefined)?.fresh === true;
+  if (!fresh) {
+    const bucket = Math.floor(now.getTime() / TRASY_BUCKET_MS);
+    const key = JSON.stringify({
+      filters,
+      page,
+      pageSize,
+      bucket,
+      national: options?.nationalCatalog !== false,
+    });
+    try {
+      return await trasyListingCached(key);
+    } catch (error) {
+      console.error("Błąd pobierania tras:", error);
+      return { events: [], total: 0, catalogTotal: 0, facets: EMPTY_FACETS, performers: [], ok: false };
+    }
+  }
+
   const openFilters: TrasyFilters = { osoba: "", miasto: "", od: "", doDnia: "", bilety: "" };
   const sqlFilters: TrasyFilters = { ...filters, osoba: "" };
   const catalogSameScan = !hasActiveTrasyFilters(sqlFilters);
@@ -2227,7 +2373,7 @@ export async function getTrasyListing(
     !facets ||
     (!skipNational && hasActiveTrasyFilters(filters) && !catalogSameScan && catalogScanned == null)
   ) {
-    return { events: [], total: 0, catalogTotal: 0, facets: EMPTY_FACETS, performers: [], ok: false };
+    throw new Error("trasy listing");
   }
 
   const merged = filters.osoba
@@ -2247,6 +2393,26 @@ export async function getTrasyListing(
     ok: true,
   };
 }
+
+const TRASY_BUCKET_MS = SCHEDULE_REVALIDATE_SECONDS * 1000;
+
+const trasyListingCached = unstable_cache(
+  async (key: string) => {
+    const input = JSON.parse(key) as {
+      filters: TrasyFilters;
+      page: number;
+      pageSize: number;
+      bucket: number;
+      national: boolean;
+    };
+    return getTrasyListing(input.filters, input.page, input.pageSize, new Date(input.bucket * TRASY_BUCKET_MS), {
+      nationalCatalog: input.national,
+      fresh: true,
+    } as { nationalCatalog?: boolean });
+  },
+  ["trasy-listing-v1"],
+  { revalidate: SCHEDULE_REVALIDATE_SECONDS, tags: [CATALOG_CACHE_TAG] },
+);
 
 export type PublicEventResult = {
   event: TourEvent;
@@ -2623,7 +2789,7 @@ function asViewCount(value: unknown): number | null {
 }
 
 /** Approved, unmerged specials with a public slug. Paid rows stay. View count may be null. */
-export async function getPublicSpecials(): Promise<PublicSpecial[]> {
+async function loadPublicSpecials(): Promise<PublicSpecial[]> {
   const tagId = await specialTopicTagId();
   if (tagId == null) return [];
   const pageSize = 500;
@@ -2682,7 +2848,16 @@ export async function getActivePeopleBySlugs(slugs: readonly string[]): Promise<
   return data;
 }
 
-export async function getAllSpecialSlugs(): Promise<SpecialSlugRow[]> {
+const publicSpecialsCached = unstable_cache(loadPublicSpecials, ["public-specials-v1"], {
+  revalidate: PUBLIC_REVALIDATE_SECONDS,
+  tags: [CATALOG_CACHE_TAG],
+});
+
+export async function getPublicSpecials(): Promise<PublicSpecial[]> {
+  return publicSpecialsCached();
+}
+
+async function loadAllSpecialSlugs(): Promise<SpecialSlugRow[]> {
   const tagId = await specialTopicTagId();
   if (tagId == null) return [];
   const { data, error } = await supabase
@@ -2708,6 +2883,15 @@ export async function getAllSpecialSlugs(): Promise<SpecialSlugRow[]> {
   }
   rows.sort((a, b) => a.slug.localeCompare(b.slug));
   return rows;
+}
+
+const allSpecialSlugsCached = unstable_cache(loadAllSpecialSlugs, ["all-special-slugs-v1"], {
+  revalidate: PUBLIC_REVALIDATE_SECONDS,
+  tags: [CATALOG_CACHE_TAG],
+});
+
+export async function getAllSpecialSlugs(): Promise<SpecialSlugRow[]> {
+  return allSpecialSlugsCached();
 }
 
 async function idsForTag(tagId: number): Promise<number[]> {

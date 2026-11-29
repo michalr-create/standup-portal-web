@@ -294,7 +294,7 @@ test("submission validation, slug, and honeypot", () => {
 });
 
 test("open mics stay off tours, and the public query hides the contact email", () => {
-  for (const file of ["../app/trasy/page.tsx", "../app/trasy/EventCard.tsx", "./events.ts", "./data.ts"]) {
+  for (const file of ["../app/trasy/screen.tsx", "../app/trasy/EventCard.tsx", "./events.ts", "./data.ts"]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.equal(source.includes("open_mics"), false, file);
     assert.equal(source.includes("open_mic_dates"), false, file);

@@ -3,7 +3,7 @@ import RankingCards from "@/app/components/RankingCards";
 import { getNostalgiaPage } from "@/lib/nostalgia-data";
 import { contentMetadata } from "@/lib/seo";
 
-export const revalidate = 120;
+export const revalidate = 3600;
 
 export const metadata: Metadata = contentMetadata({
   title: "Nostalgia",

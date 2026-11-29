@@ -16,7 +16,7 @@ import { buildOpenMicView, emptyOpenMicFilters } from "@/lib/open-mics";
 import { absoluteUrl, contentMetadata } from "@/lib/seo";
 import OpenMicScreen from "../OpenMicScreen";
 
-export const revalidate = 120;
+export const revalidate = 1800;
 
 type Props = {
   params: Promise<{ miasto: string }>;

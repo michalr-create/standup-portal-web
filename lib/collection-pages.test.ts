@@ -249,8 +249,8 @@ test("collection pages render the headings, crumbs, ranking links, and paid mark
   const yearPage = source("../app/specjale/2026/page.tsx");
   const bestPage = source("../app/specjale/najlepsze/page.tsx");
   const womenPage = source("../app/standuperki/page.tsx");
-  const rankingPage = source("../app/rankingi/page.tsx");
-  const specjale = source("../app/specjale/page.tsx");
+  const rankingPage = source("../app/rankingi/screen.tsx");
+  const specjale = source("../app/specjale/screen.tsx");
   const profile = source("../app/standuper/[slug]/page.tsx");
 
   assert.equal(SPECIALS_YEAR_H1, "Nowe speciale 2026");

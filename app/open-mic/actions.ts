@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { invalidateCatalogCache } from "@/lib/invalidate-catalog";
 import {
   nextOpenMicSlug,
   slugifyOpenMicName,
@@ -38,6 +39,7 @@ export async function submitOpenMic(_prev: OpenMicSubmitState, formData: FormDat
         status: "pending",
       });
       if (!error) {
+        invalidateCatalogCache();
         revalidatePath("/open-mic");
         return { status: "success" };
       }

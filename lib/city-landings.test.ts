@@ -191,7 +191,7 @@ test("city landings keep approved descriptions and stable slugs", () => {
 
   const source = readFileSync(new URL("./city-landings.ts", import.meta.url), "utf8");
   assert.doesNotMatch(source, /do not invent/i);
-  const page = readFileSync(new URL("../app/trasy/[miasto]/page.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../app/trasy/[miasto]/screen.tsx", import.meta.url), "utf8");
   assert.match(page, /cityLeadParagraphs\(city\.description\)/);
   assert.match(page, /cityLeadParagraphs\(resolved\.city\.description\)\[0\]/);
   assert.match(page, /description: description \|\| null/);

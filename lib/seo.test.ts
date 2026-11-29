@@ -164,24 +164,24 @@ test("utility pages are noindex and the sitemap drops them", () => {
 test("public content pages declare their own metadata", () => {
   const pages = [
     "app/standuper/[slug]/page.tsx",
-    "app/format/[slug]/page.tsx",
+    "app/format/[slug]/screen.tsx",
     "app/standuperzy/page.tsx",
     "app/formaty/page.tsx",
-    "app/standup/page.tsx",
-    "app/specjale/page.tsx",
+    "app/standup/screen.tsx",
+    "app/specjale/screen.tsx",
     "app/specjale/2026/page.tsx",
     "app/specjale/najlepsze/page.tsx",
     "app/standuperki/page.tsx",
-    "app/wywiady/page.tsx",
-    "app/kulisy/page.tsx",
-    "app/roast/page.tsx",
-    "app/shorts/page.tsx",
-    "app/trasy/page.tsx",
-    "app/trasy/[miasto]/page.tsx",
+    "app/wywiady/screen.tsx",
+    "app/kulisy/screen.tsx",
+    "app/roast/screen.tsx",
+    "app/shorts/screen.tsx",
+    "app/trasy/screen.tsx",
+    "app/trasy/[miasto]/screen.tsx",
     "app/wystep/[id]/page.tsx",
     "app/nostalgia/page.tsx",
-    "app/rankingi/page.tsx",
-    "app/open-mic/page.tsx",
+    "app/rankingi/screen.tsx",
+    "app/open-mic/screen.tsx",
     "app/open-mic/[miasto]/page.tsx",
   ];
   for (const path of pages) {
@@ -210,7 +210,7 @@ test("public content pages declare their own metadata", () => {
   const specialPage = readFileSync(new URL("../app/specjale/[slug]/page.tsx", import.meta.url), "utf8");
   assert.match(specialPage, /contentMetadata\(/);
   assert.match(specialPage, /generateStaticParams/);
-  assert.match(specialPage, /revalidate = 120/);
+  assert.match(specialPage, /revalidate = 3600/);
   assert.match(specialPage, /notFound\(\)/);
   assert.doesNotMatch(specialPage, /autoplay/);
   assert.match(specialPage, /YoutubeClickToLoad/);
@@ -372,8 +372,8 @@ test("sitemap lists city landings and event leaves, not filter queries", () => {
   assert.equal(city?.changeFrequency, "weekly");
   assert.equal(city?.priority, 0.7);
 
-  const trasy = readFileSync(new URL("../app/trasy/page.tsx", import.meta.url), "utf8");
-  const cityPage = readFileSync(new URL("../app/trasy/[miasto]/page.tsx", import.meta.url), "utf8");
+  const trasy = readFileSync(new URL("../app/trasy/screen.tsx", import.meta.url), "utf8");
+  const cityPage = readFileSync(new URL("../app/trasy/[miasto]/screen.tsx", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../app/standuper/[slug]/page.tsx", import.meta.url), "utf8");
   const home = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
   const leaf = readFileSync(new URL("../app/wystep/[id]/page.tsx", import.meta.url), "utf8");
@@ -384,7 +384,7 @@ test("sitemap lists city landings and event leaves, not filter queries", () => {
   assert.match(home, /homePageGraph/);
   assert.doesNotMatch(home, /SearchAction/);
   assert.match(leaf, /eventPageGraph/);
-  assert.match(leaf, /revalidate = 120/);
+  assert.match(leaf, /revalidate = 1800/);
   assert.match(leaf, /ticketCtaLabel\(primary\.link\.ticket_provider, primary\.href\)/);
   assert.doesNotMatch(leaf, /<span>\{providerLabel\(primary/);
   assert.match(cityPage, /cityPageGraph/);

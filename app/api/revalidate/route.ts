@@ -1,4 +1,5 @@
 import { revalidatePath, revalidateTag } from "next/cache";
+import { invalidateCatalogCache } from "@/lib/invalidate-catalog";
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSupabase } from "@/lib/supabase-server";
 import {
@@ -235,6 +236,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  invalidateCatalogCache();
   const revalidated: string[] = [];
   for (const path of [...paths].sort()) {
     try {

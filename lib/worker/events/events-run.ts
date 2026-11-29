@@ -234,7 +234,7 @@ function eventPayload(draft: EventDraft, checkedAt: string): Record<string, unkn
   return row;
 }
 
-async function writeDrafts(client: WorkerClient, drafts: EventDraft[], links: LinkDraft[], events: Record<string, unknown>[], checkedAt: string) {
+async function writeDrafts(client: WorkerClient, drafts: EventDraft[], links: LinkDraft[], events: Record<string, unknown>[], checkedAt: string): Promise<number> {
   const activeDrafts = drafts.filter((draft) => !INACTIVE_PROVIDERS.has(draft.ticketProvider));
   const activeLinks = links.filter((link) => !INACTIVE_PROVIDERS.has(link.ticketProvider));
   const byKey = new Map<string, EventDraft>();
@@ -298,6 +298,7 @@ async function writeDrafts(client: WorkerClient, drafts: EventDraft[], links: Li
     const upserted = await client.from("event_people").upsert(peopleRows, { onConflict: "event_id,person_id", defaultToNull: false });
     throwIfError(upserted.error);
   }
+  return rows.length + renames.length;
 }
 
 function orderDetailIds(discovered: Record<string, string>, events: Record<string, unknown>[]): string[] {
@@ -359,7 +360,8 @@ async function planAndWrite(client: WorkerClient, shows: ParsedShow[], label: st
     }
     links.push(...planned.links);
   }
-  await writeDrafts(client, drafts, links, events, checkedAt);
+  const wrote = await writeDrafts(client, drafts, links, events, checkedAt);
+  if (wrote > 0) bump(cursor, "catalog_writes", wrote);
 }
 
 function rememberListing(cursor: EventsCursor, event: ListingEvent) {
@@ -400,6 +402,8 @@ async function writeOpenMics(client: WorkerClient, cursor: EventsCursor, checked
     const inserted = await client.from("open_mic_dates").insert(inserts);
     throwIfError(inserted.error);
   }
+  const approvedInserts = inserts.filter((row) => row.moderation_status === "approved").length;
+  if (approvedInserts > 0 || updates.length > 0) bump(cursor, "catalog_writes", approvedInserts + updates.length);
   if (updates.length) {
     const upserted = await client.from("open_mic_dates").upsert(updates, { onConflict: "provider,external_id", defaultToNull: false });
     throwIfError(upserted.error);
@@ -716,6 +720,7 @@ async function finishPosters(client: WorkerClient, cursor: EventsCursor) {
   if (rows.length) {
     const upserted = await client.from("events").upsert(rows, { onConflict: "ticket_provider,external_id", defaultToNull: false });
     throwIfError(upserted.error);
+    bump(cursor, "catalog_writes", rows.length);
   }
   bump(cursor, "kupbilecik_poster_fills", rows.length);
 }

@@ -2,7 +2,7 @@ import { unstable_cache } from "next/cache";
 import { supabase } from "@/lib/supabase";
 import { PUBLIC_SLUG } from "@/lib/slugify";
 
-const REVALIDATE_SECONDS = 120;
+const REVALIDATE_SECONDS = 3600;
 
 export type AliasPerson = { id: number; name: string; slug: string };
 
