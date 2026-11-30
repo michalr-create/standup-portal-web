@@ -2,7 +2,7 @@ import { redact, throwIfError, type WorkerClient } from "../admin.ts";
 import { readJobCursor, writeJobCursor } from "../job-state.ts";
 import { planDuplicateMerges, planLinkRepairs, type DuplicateMerge } from "./dedupe.ts";
 import { artistUrls, EBILET_CATEGORY_URL, parseArtistPage } from "./ebilet.ts";
-import { goingCity, hitToShow, TAG_FILTERS, ALGOLIA_APP_ID, ALGOLIA_INDEX, ALGOLIA_SEARCH_KEY } from "./going.ts";
+import { advanceGoingPage, goingCity, goingSearchBody, hitToShow, TAG_FILTERS, ALGOLIA_APP_ID, ALGOLIA_INDEX, ALGOLIA_SEARCH_KEY } from "./going.ts";
 import { FetchError, Fetcher, NotFound, TRASY_UA } from "./http.ts";
 import {
   CATEGORY_URLS,
@@ -22,12 +22,19 @@ import {
 import { eventRowIsOpenMic, mapTicketStatus, OPEN_MIC_DB_IDS, OPEN_MIC_SEARCH_QUERIES, assignOpenMic, isOpenMic } from "./open-mic-cycles.ts";
 import { buildMatcher, type PeopleMatcher } from "./people-match.ts";
 import { absorb, indexRows, INACTIVE_PROVIDERS, planShow, type EventDraft, type LinkDraft } from "./plan.ts";
+import { isEventPosterUrl, planPosterBackfill, posterForStorage, type PosterBackfillTask } from "./posters.ts";
 
 export const EVENTS_CATCHUP_SINCE = "2026-11-22";
 /** One cron invocation. Well under the 800s function limit so a 2414-URL catalog resumes from the cursor. */
 export const EVENTS_CHUNK_BUDGET_MS = 45_000;
 /** Detail pages that actually hit the network. Skips do not count, so a chunk cannot crawl the whole catalog. */
 export const DETAIL_FETCHES_PER_CHUNK = 25;
+
+/** Kupbilecik detail fetches left in this chunk after the poster backfill. */
+export function kupbilecikDetailBudget(alreadyUsed: number): number {
+  const used = Number.isFinite(alreadyUsed) && alreadyUsed > 0 ? Math.floor(alreadyUsed) : 0;
+  return Math.max(0, DETAIL_FETCHES_PER_CHUNK - used);
+}
 const PAGE = 1000;
 const DB_CAP = 400;
 
@@ -63,6 +70,10 @@ export type EventsCursor = {
   goingFilter: number;
   goingPage: number;
   openMicEventIds: number[];
+  posterFetched: string[];
+  posterGoingFilter: number;
+  posterGoingPage: number;
+  posterGoingDone: boolean;
   exitCode: number;
   catchupSince: string;
   gapNote: string;
@@ -106,6 +117,10 @@ export function freshEventsCursor(now = new Date()): EventsCursor {
     goingFilter: 0,
     goingPage: 0,
     openMicEventIds: [],
+    posterFetched: [],
+    posterGoingFilter: 0,
+    posterGoingPage: 0,
+    posterGoingDone: false,
     exitCode: 0,
     catchupSince: EVENTS_CATCHUP_SINCE,
     gapNote: GAP_NOTE,
@@ -229,8 +244,8 @@ function eventPayload(draft: EventDraft, checkedAt: string): Record<string, unkn
   if (draft.title) row.title = draft.title;
   if (draft.venueAddress) row.venue_address = draft.venueAddress;
   if (draft.priceFrom != null) row.price_from = draft.priceFrom;
-  const image = (draft.imageUrl || "").trim();
-  if (image.startsWith("https://") || image.startsWith("http://")) row.image_url = image;
+  const image = posterForStorage(draft.imageUrl);
+  if (image) row.image_url = image;
   return row;
 }
 
@@ -301,7 +316,31 @@ async function writeDrafts(client: WorkerClient, drafts: EventDraft[], links: Li
   return rows.length + renames.length;
 }
 
-function orderDetailIds(discovered: Record<string, string>, events: Record<string, unknown>[]): string[] {
+const POSTER_QUEUE_CAP = 250;
+const POSTER_MAX_TIME = Date.UTC(2100, 0, 1);
+
+type UpcomingKupbilecik = { starts: number; base: string; url: string; missingPoster: boolean; open: boolean };
+
+function upcomingKupbilecik(events: Record<string, unknown>[], now: number): UpcomingKupbilecik[] {
+  return events
+    .filter((row) => row.ticket_provider === "kupbilecik")
+    .map((row) => {
+      const starts = new Date(String(row.starts_at ?? "")).getTime();
+      const image = typeof row.image_url === "string" ? row.image_url : null;
+      const status = String(row.status || "");
+      return {
+        starts,
+        base: String(row.external_id || "").split(":")[0] ?? "",
+        url: String(row.ticket_url || "").trim(),
+        missingPoster: !isEventPosterUrl(image),
+        open: status === "on_sale" || status === "sold_out",
+      };
+    })
+    .filter((row) => row.base && row.url && Number.isFinite(row.starts) && row.starts >= now && row.starts < POSTER_MAX_TIME)
+    .sort((a, b) => a.starts - b.starts || a.base.localeCompare(b.base));
+}
+
+export function orderDetailIds(discovered: Record<string, string>, events: Record<string, unknown>[], now = Date.now()): string[] {
   const ordered: string[] = [];
   const seen = new Set<string>();
   const push = (id: string) => {
@@ -309,19 +348,18 @@ function orderDetailIds(discovered: Record<string, string>, events: Record<strin
     seen.add(id);
     ordered.push(id);
   };
+  const upcoming = upcomingKupbilecik(events, now);
+  let priority = 0;
+  for (const row of upcoming) {
+    if (!row.missingPoster || !row.open || priority >= POSTER_QUEUE_CAP) continue;
+    discovered[row.base] = discovered[row.base] || row.url;
+    push(row.base);
+    priority += 1;
+  }
   for (const id of Object.keys(discovered)) push(id);
-  const now = Date.now();
-  const upcoming = events
-    .filter((row) => row.ticket_provider === "kupbilecik")
-    .map((row) => {
-      const starts = new Date(String(row.starts_at));
-      return { starts, base: String(row.external_id || "").split(":")[0], url: String(row.ticket_url || "") };
-    })
-    .filter((row) => row.base && row.url && !Number.isNaN(row.starts.getTime()) && row.starts.getTime() >= now)
-    .sort((a, b) => a.starts.getTime() - b.starts.getTime());
   let missing = 0;
   for (const row of upcoming) {
-    if (!seen.has(row.base) && missing < 250) {
+    if (!seen.has(row.base) && missing < POSTER_QUEUE_CAP) {
       discovered[row.base] = row.url;
       push(row.base);
       missing += 1;
@@ -330,12 +368,35 @@ function orderDetailIds(discovered: Record<string, string>, events: Record<strin
   return ordered;
 }
 
+/** Pull not-yet-visited Kupbilecik rows with an empty poster to the cursor, ahead of the catalog walk. */
+export function promoteMissingPosters(
+  detailIds: string[],
+  detailIndex: number,
+  urls: Record<string, string>,
+  events: Record<string, unknown>[],
+  now = Date.now(),
+): string[] {
+  const index = Math.max(0, Math.min(detailIndex, detailIds.length));
+  const done = new Set(detailIds.slice(0, index));
+  const front: string[] = [];
+  for (const row of upcomingKupbilecik(events, now)) {
+    if (!row.missingPoster || !row.open || done.has(row.base) || front.includes(row.base)) continue;
+    if (!urls[row.base]) urls[row.base] = row.url;
+    if (!urls[row.base]) continue;
+    front.push(row.base);
+    if (front.length >= POSTER_QUEUE_CAP) break;
+  }
+  if (!front.length) return detailIds;
+  const frontSet = new Set(front);
+  const rest = detailIds.slice(index).filter((id) => !frontSet.has(id));
+  return [...detailIds.slice(0, index), ...front, ...rest];
+}
+
 function storedPosterIds(events: Record<string, unknown>[]): Set<string> {
   const found = new Set<string>();
   for (const row of events) {
     if (row.ticket_provider !== "kupbilecik") continue;
-    const image = String(row.image_url || "");
-    if (!image.startsWith("http://") && !image.startsWith("https://")) continue;
+    if (!isEventPosterUrl(typeof row.image_url === "string" ? row.image_url : null)) continue;
     const base = String(row.external_id || "").split(":")[0];
     if (base) found.add(base);
   }
@@ -537,7 +598,7 @@ async function stepDiscover(fetcher: Fetcher, cursor: EventsCursor, deadline: nu
   return cursor.discQuery >= SEARCH_QUERIES.length && cursor.categoriesDone && (cursor.dbIndex >= cursor.dbIds.length || cursor.dbIndex >= DB_CAP);
 }
 
-async function stepDetails(client: WorkerClient, fetcher: Fetcher, matcher: PeopleMatcher, cursor: EventsCursor, deadline: number, checkedAt: string) {
+async function stepDetails(client: WorkerClient, fetcher: Fetcher, matcher: PeopleMatcher, cursor: EventsCursor, deadline: number, checkedAt: string, detailBudget = DETAIL_FETCHES_PER_CHUNK) {
   if (!cursor.detailsReady) {
     const bundle = await loadBundle(client);
     const events = bundle.events.filter((row) => !eventRowIsOpenMic(row));
@@ -556,6 +617,7 @@ async function stepDetails(client: WorkerClient, fetcher: Fetcher, matcher: Peop
   }
   const bundle = await loadBundle(client);
   const events = bundle.events.filter((row) => !eventRowIsOpenMic(row));
+  cursor.detailIds = promoteMissingPosters(cursor.detailIds, cursor.detailIndex, cursor.urls, events);
   const known = new Set(
     events.filter((row) => row.ticket_provider === "kupbilecik").map((row) => String(row.external_id || "").split(":")[0]),
   );
@@ -565,8 +627,8 @@ async function stepDetails(client: WorkerClient, fetcher: Fetcher, matcher: Peop
   while (cursor.detailIndex < cursor.detailIds.length && Date.now() < deadline && !cursor.gaveUp) {
     const eventId = cursor.detailIds[cursor.detailIndex]!;
     const url = cursor.urls[eventId];
-    const needsFetch = Boolean(url) && !stored.has(eventId) && !(known.has(eventId) && cursor.posters[eventId]);
-    if (needsFetch && fetches >= DETAIL_FETCHES_PER_CHUNK) break;
+    const needsFetch = Boolean(url) && !stored.has(eventId) && !(known.has(eventId) && isEventPosterUrl(cursor.posters[eventId]));
+    if (needsFetch && fetches >= detailBudget) break;
     cursor.detailIndex += 1;
     if (!url) continue;
     if (!needsFetch) {
@@ -629,36 +691,16 @@ async function stepSecondary(client: WorkerClient, fetcher: Fetcher, matcher: Pe
   if (cursor.secondary === "going") {
     const shows: ParsedShow[] = [];
     while (cursor.goingFilter < TAG_FILTERS.length && Date.now() < deadline) {
-      const body = JSON.stringify({
-        query: "",
-        filters: TAG_FILTERS[cursor.goingFilter],
-        hitsPerPage: 50,
-        page: cursor.goingPage,
-        attributesToRetrieve: ["id", "external_id", "slug", "name_pl", "sale_enabled", "price", "currency", "start_date", "place_name", "caption", "artists_names", "rundate_slug", "timezone"],
-      });
+      const filter = TAG_FILTERS[cursor.goingFilter]!;
       try {
-        const response = await fetch(`https://${ALGOLIA_APP_ID}-dsn.algolia.net/1/indexes/${ALGOLIA_INDEX}/query`, {
-          method: "POST",
-          headers: {
-            "X-Algolia-Application-Id": ALGOLIA_APP_ID,
-            "X-Algolia-API-Key": ALGOLIA_SEARCH_KEY,
-            "Content-Type": "application/json",
-            "User-Agent": TRASY_UA,
-          },
-          body,
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const payload = (await response.json()) as { hits?: Record<string, unknown>[]; nbPages?: number };
-        fetcher.successes += 1;
-        for (const hit of payload.hits ?? []) {
+        const page = await queryGoingPage(filter, cursor.goingPage, fetcher);
+        for (const hit of page.hits) {
           const show = hitToShow(hit, matcher);
           if (show) shows.push(show);
         }
-        const pages = Number(payload.nbPages ?? 1);
-        if (cursor.goingPage + 1 >= pages || cursor.goingPage >= 9) {
-          cursor.goingFilter += 1;
-          cursor.goingPage = 0;
-        } else cursor.goingPage += 1;
+        const next = advanceGoingPage(cursor.goingFilter, cursor.goingPage, page.nbPages);
+        cursor.goingFilter = next.filter;
+        cursor.goingPage = next.page;
       } catch (error) {
         bump(cursor, "going_failed");
         cursor.secondary = "done";
@@ -693,11 +735,11 @@ async function finishPosters(client: WorkerClient, cursor: EventsCursor) {
   const rows: Record<string, unknown>[] = [];
   const seen = new Set<string>();
   for (const row of events) {
-    const image = String(row.image_url || "");
-    if (image.startsWith("http://") || image.startsWith("https://")) continue;
+    const image = typeof row.image_url === "string" ? row.image_url : null;
+    if (isEventPosterUrl(image)) continue;
     const externalId = String(row.external_id || "");
     const base = externalId.split(":")[0] ?? "";
-    const poster = cursor.posters[base];
+    const poster = posterForStorage(cursor.posters[base]);
     if (!externalId || !poster || seen.has(externalId)) continue;
     seen.add(externalId);
     const payload: Record<string, unknown> = {
@@ -723,6 +765,109 @@ async function finishPosters(client: WorkerClient, cursor: EventsCursor) {
     bump(cursor, "catalog_writes", rows.length);
   }
   bump(cursor, "kupbilecik_poster_fills", rows.length);
+}
+
+async function queryGoingPage(filter: string, page: number, fetcher: Fetcher): Promise<{ hits: Record<string, unknown>[]; nbPages: number }> {
+  const response = await fetch(`https://${ALGOLIA_APP_ID}-dsn.algolia.net/1/indexes/${ALGOLIA_INDEX}/query`, {
+    method: "POST",
+    headers: {
+      "X-Algolia-Application-Id": ALGOLIA_APP_ID,
+      "X-Algolia-API-Key": ALGOLIA_SEARCH_KEY,
+      "Content-Type": "application/json",
+      "User-Agent": TRASY_UA,
+    },
+    body: JSON.stringify(goingSearchBody(filter, page)),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const payload = (await response.json()) as { hits?: Record<string, unknown>[]; nbPages?: number };
+  fetcher.successes += 1;
+  return { hits: payload.hits ?? [], nbPages: Number(payload.nbPages ?? 1) };
+}
+
+function hydrateEventsCursor(cursor: EventsCursor): void {
+  if (!Array.isArray(cursor.posterFetched)) cursor.posterFetched = [];
+  if (!Number.isFinite(cursor.posterGoingFilter) || cursor.posterGoingFilter < 0) cursor.posterGoingFilter = 0;
+  if (!Number.isFinite(cursor.posterGoingPage) || cursor.posterGoingPage < 0) cursor.posterGoingPage = 0;
+  if (typeof cursor.posterGoingDone !== "boolean") cursor.posterGoingDone = false;
+}
+
+function rememberPosterFetch(cursor: EventsCursor, url: string): void {
+  if (!cursor.posterFetched.includes(url)) cursor.posterFetched.push(url);
+}
+
+async function backfillMissingPosters(
+  client: WorkerClient,
+  fetcher: Fetcher,
+  matcher: PeopleMatcher,
+  cursor: EventsCursor,
+  deadline: number,
+  checkedAt: string,
+): Promise<number> {
+  hydrateEventsCursor(cursor);
+  const rows = await paged(client, "events", "starts_at,ticket_url,ticket_provider,external_id,status,image_url", ["starts_at"]);
+  const tasks = planPosterBackfill(rows, new Date(), undefined, new Set(cursor.posterFetched), cursor.posterGoingDone);
+  if (!tasks.length || Date.now() >= deadline) return 0;
+  let kupbilecikFetches = 0;
+  const goingShows: ParsedShow[] = [];
+  const ebiletShows: ParsedShow[] = [];
+  const kupShows: ParsedShow[] = [];
+  const fetchedUrls: string[] = [];
+  for (const task of tasks) {
+    if (Date.now() >= deadline) break;
+    if (task.kind === "kupbilecik" && (cursor.gaveUp || kupbilecikFetches >= DETAIL_FETCHES_PER_CHUNK)) continue;
+    try {
+      const shows = await fetchPosterTask(task, fetcher, matcher, cursor);
+      if (task.kind === "kupbilecik") kupbilecikFetches += 1;
+      if (task.kind === "going") goingShows.push(...shows);
+      else if (task.kind === "ebilet") {
+        ebiletShows.push(...shows);
+        fetchedUrls.push(task.url);
+      } else {
+        kupShows.push(...shows);
+        fetchedUrls.push(task.url);
+      }
+      bump(cursor, "poster_backfill_fetches");
+    } catch (error) {
+      if (task.kind === "kupbilecik") kupbilecikFetches += 1;
+      if (error instanceof NotFound && task.kind !== "going") fetchedUrls.push(task.url);
+      else {
+        cursor.fetchErrors += 1;
+        bump(cursor, "poster_backfill_errors");
+      }
+    }
+  }
+  const withPoster = (shows: ParsedShow[]) => shows.filter((show) => isEventPosterUrl(show.imageUrl));
+  if (goingShows.length) await planAndWrite(client, withPoster(goingShows), "poster_going", cursor, checkedAt);
+  if (ebiletShows.length) await planAndWrite(client, withPoster(ebiletShows), "poster_ebilet", cursor, checkedAt);
+  if (kupShows.length) await planAndWrite(client, withPoster(kupShows), "poster_kupbilecik", cursor, checkedAt);
+  for (const url of fetchedUrls) rememberPosterFetch(cursor, url);
+  bump(cursor, "poster_backfill", withPoster([...goingShows, ...ebiletShows, ...kupShows]).length);
+  return kupbilecikFetches;
+}
+
+async function fetchPosterTask(task: PosterBackfillTask, fetcher: Fetcher, matcher: PeopleMatcher, cursor: EventsCursor): Promise<ParsedShow[]> {
+  if (task.kind === "going") {
+    const filter = TAG_FILTERS[cursor.posterGoingFilter];
+    if (!filter) {
+      cursor.posterGoingDone = true;
+      return [];
+    }
+    const page = await queryGoingPage(filter, cursor.posterGoingPage, fetcher);
+    const next = advanceGoingPage(cursor.posterGoingFilter, cursor.posterGoingPage, page.nbPages);
+    cursor.posterGoingFilter = next.filter;
+    cursor.posterGoingPage = next.page;
+    cursor.posterGoingDone = next.done;
+    const shows: ParsedShow[] = [];
+    for (const hit of page.hits) {
+      const show = hitToShow(hit, matcher);
+      if (show) shows.push(show);
+    }
+    return shows;
+  }
+  const html = await fetcher.get(task.url);
+  if (task.kind === "ebilet") return parseArtistPage(html, task.url, matcher);
+  const show = parseEventHtml(html, task.url, matcher);
+  return show ? [show] : [];
 }
 
 /**
@@ -754,11 +899,17 @@ export async function runEventsChunk(input: {
 }): Promise<{ cursor: EventsCursor; done: boolean; exitCode: number }> {
   const now = input.now ?? new Date();
   const cursor = input.cursor && input.cursor.phase !== "done" ? input.cursor : freshEventsCursor(now);
+  hydrateEventsCursor(cursor);
   cursor.lockedUntil = new Date(Date.now() + 12 * 60_000).toISOString();
   const deadline = Date.now() + (input.budgetMs ?? EVENTS_CHUNK_BUDGET_MS);
   const checkedAt = cursor.runStartedAt;
   const fetcher = input.fetcher ?? new Fetcher();
+  let posterDetailFetches = 0;
   try {
+    if (Date.now() < deadline) {
+      const matcher = buildMatcher((await paged(input.client, "people", "id,name", ["id"])) as { id: number; name: string }[]);
+      posterDetailFetches = await backfillMissingPosters(input.client, fetcher, matcher, cursor, deadline, checkedAt);
+    }
     if (cursor.phase === "prepare") {
       const bundle = await loadBundle(input.client);
       const openMicEvents = bundle.events.filter(eventRowIsOpenMic);
@@ -787,7 +938,7 @@ export async function runEventsChunk(input: {
     }
     if (cursor.phase === "details" && Date.now() < deadline) {
       const matcher = buildMatcher((await paged(input.client, "people", "id,name", ["id"])) as { id: number; name: string }[]);
-      const finished = await stepDetails(input.client, fetcher, matcher, cursor, deadline, checkedAt);
+      const finished = await stepDetails(input.client, fetcher, matcher, cursor, deadline, checkedAt, kupbilecikDetailBudget(posterDetailFetches));
       if (finished) cursor.phase = "secondary";
     }
     if (cursor.phase === "secondary" && Date.now() < deadline) {
