@@ -357,6 +357,56 @@ test("home and profile graphs stay within the fields we actually have", () => {
   assert.equal(cityNodes.length, 1);
   assert.equal(cityNodes[0]?.["@type"], "BreadcrumbList");
   assert.equal(JSON.stringify(city).includes("\"Event\""), false);
+
+  const emptyList = cityPageGraph("Kraków", "https://parska.pl/trasy/krakow", { total: 0, items: [] });
+  assert.equal((emptyList["@graph"] as unknown[]).length, 1);
+  assert.equal(JSON.stringify(emptyList).includes("ItemList"), false);
+});
+
+test("a city page lists upcoming shows as ItemList and does not emit Event", () => {
+  const pageUrl = "https://parska.pl/trasy/krakow";
+  const graph = cityPageGraph("Kraków", pageUrl, {
+    total: 32,
+    items: [
+      { id: 10, name: "Olka Szczęśniak" },
+      { id: 11, name: "  Adam Van Bendler i Łukasz Kowalski  " },
+      { id: 0, name: "Pominięty" },
+      { id: 12, name: "   " },
+    ],
+  });
+  const nodes = graph["@graph"] as Record<string, unknown>[];
+  assert.deepEqual(nodes.map((node) => node["@type"]), ["BreadcrumbList", "ItemList"]);
+  const crumbs = nodes[0]?.itemListElement as { name: string; item: string }[];
+  assert.deepEqual(crumbs.map((item) => item.name), ["Start", "Trasy", "Kraków"]);
+  assert.equal(crumbs[2]?.item, pageUrl);
+
+  const list = nodes[1] ?? {};
+  assert.equal(list.name, "Stand-up Kraków \u2014 nadchodzące terminy");
+  assert.equal(list.url, pageUrl);
+  assert.equal(list.numberOfItems, 32);
+  const elements = list.itemListElement as { "@type": string; position: number; name: string; url: string; item: string }[];
+  assert.deepEqual(
+    elements.map((item) => [item["@type"], item.position, item.name, item.url, item.item]),
+    [
+      ["ListItem", 1, "Olka Szczęśniak", "https://parska.pl/wystep/10", "https://parska.pl/wystep/10"],
+      ["ListItem", 2, "Adam Van Bendler i Łukasz Kowalski", "https://parska.pl/wystep/11", "https://parska.pl/wystep/11"],
+    ],
+  );
+  const json = JSON.stringify(graph);
+  assert.equal(json.includes("\"Event\""), false);
+  assert.equal(json.includes("startDate"), false);
+  assert.equal(json.includes("location"), false);
+  assert.equal(json.includes("offers"), false);
+  assert.equal(json.includes("\"@type\":\"Place\""), false);
+
+  const capped = cityPageGraph("Warszawa", "https://parska.pl/trasy/warszawa", {
+    total: 46,
+    items: Array.from({ length: 30 }, (_, index) => ({ id: index + 1, name: `Osoba ${index + 1}` })),
+  });
+  const cappedList = (capped["@graph"] as Record<string, unknown>[])[1] ?? {};
+  assert.equal(cappedList.numberOfItems, 46);
+  assert.equal((cappedList.itemListElement as unknown[]).length, 24);
+  assert.equal(JSON.stringify(capped).includes("\"Event\""), false);
 });
 
 test("a format page emits the same Start / Formaty / name trail as the visible crumbs", () => {

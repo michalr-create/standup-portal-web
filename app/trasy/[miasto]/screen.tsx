@@ -5,7 +5,8 @@ import { notFound, permanentRedirect, redirect } from "next/navigation";
 import JsonLd from "@/app/components/JsonLd";
 import Pager from "@/app/components/Pager";
 import SectionHead from "@/app/components/SectionHead";
-import { getTrasyListing } from "@/lib/data";
+import { getCityCalendarListing, getTrasyListing, trasyListingBucket } from "@/lib/data";
+import { cityTourDescription, cityTourListItems } from "@/lib/city-tour-copy";
 import { CITY_LANDINGS, cityLandingHref, cityLeadParagraphs, resolveCityParam } from "@/lib/city-landings";
 import { PUBLIC_LISTING_PAGE_SIZE, clampListingPage } from "@/lib/category-browse";
 import { listingCountLabel } from "@/lib/listing-count";
@@ -111,10 +112,13 @@ export async function cityTourMetadata(miasto: string, raw: TrasySearch): Promis
   if (!resolved) notFound();
   const parsed = settle(raw, resolved.city.slug);
   if (resolved.redirect) permanentRedirect(cityLandingHref(resolved.city.slug, { ...parsed.filters, page: parsed.page }));
-  const description = cityLeadParagraphs(resolved.city.description)[0] ?? "";
+  const city = resolved.city;
+  // Filters and ?page= do not change the snippet: always the soonest shows in the city.
+  const listing = await getCityCalendarListing(city.name, trasyListingBucket(new Date()));
+  const description = listing.ok ? cityTourDescription(city, listing.events, listing.total) : null;
   return contentMetadata({
     title: `Stand-up ${resolved.city.name} \u2014 terminy i bilety`,
-    description: description || null,
+    description,
     fallbackDescription: `Nadchodzące występy stand-up: ${resolved.city.name}. Terminy i linki do biletów.`,
     pathname: `/trasy/${resolved.city.slug}`,
     page: parsed.page,
@@ -140,10 +144,13 @@ export async function CityTourScreen({ miasto, raw }: { miasto: string; raw: Tra
   const city = resolved.city;
   const filters = { ...parsed.filters, miasto: city.name };
   const now = new Date();
+  const fullCalendar = parsed.page === 1 && !hasActiveTrasyFilters({ ...parsed.filters, miasto: "" });
   const [listing, catalog] = await Promise.all([
-    getTrasyListing(filters, parsed.page, PUBLIC_LISTING_PAGE_SIZE, now, {
-      nationalCatalog: false,
-    }),
+    fullCalendar
+      ? getCityCalendarListing(city.name, trasyListingBucket(now))
+      : getTrasyListing(filters, parsed.page, PUBLIC_LISTING_PAGE_SIZE, now, {
+          nationalCatalog: false,
+        }),
     getOpenMicCatalog(now),
   ]);
   if (listing.ok && filters.osoba && !listing.facets.people.some((person) => person.slug === filters.osoba)) {
@@ -168,6 +175,10 @@ export async function CityTourScreen({ miasto, raw }: { miasto: string; raw: Tra
       });
   const leadParagraphs = cityLeadParagraphs(city.description);
   const pageUrl = absoluteUrl(`/trasy/${city.slug}`);
+  const itemList =
+    fullCalendar && listing.ok && listing.total > 0
+      ? { total: listing.total, items: cityTourListItems(listing.events) }
+      : null;
 
   const openMics = catalog.ok
     ? buildOpenMicView(catalog.cycles, catalog.dates, { ...OPEN_MIC_FILTERS, miasto: city.name }, now)
@@ -179,7 +190,7 @@ export async function CityTourScreen({ miasto, raw }: { miasto: string; raw: Tra
 
   return (
     <>
-      <JsonLd data={cityPageGraph(city.name, pageUrl)} />
+      <JsonLd data={cityPageGraph(city.name, pageUrl, itemList)} />
       <div className="band">
         <div className="mx-auto max-w-6xl">
           <nav

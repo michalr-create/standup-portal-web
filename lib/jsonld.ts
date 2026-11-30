@@ -479,15 +479,57 @@ export function formatPageGraph(input: { name: string; slug: string }): JsonLdNo
   };
 }
 
-export function cityPageGraph(name: string, pageUrl: string): JsonLdNode {
+export type CityPageListItem = {
+  id: number;
+  name: string;
+};
+
+export type CityPageListing = {
+  /** Whole upcoming calendar, not just the cards on this page. */
+  total: number;
+  items: readonly CityPageListItem[];
+};
+
+/**
+ * BreadcrumbList, plus ItemList on the unfiltered first page when shows exist.
+ * List items point at /wystep/{id}. No Event node: that stays on the show page.
+ */
+export function cityPageGraph(name: string, pageUrl: string, listing?: CityPageListing | null): JsonLdNode {
+  const graph: JsonLdNode[] = [
+    breadcrumbList([
+      { name: "Start", url: absoluteUrl("/") },
+      { name: "Trasy", url: absoluteUrl("/trasy") },
+      { name, url: pageUrl },
+    ]),
+  ];
+  const items = (listing?.items ?? [])
+    .flatMap((item) => {
+      const label = item.name.trim();
+      if (!Number.isInteger(item.id) || item.id <= 0 || !label) return [];
+      return [{ id: item.id, name: label }];
+    })
+    .slice(0, 24);
+  const total = listing?.total ?? 0;
+  if (total > 0 && items.length > 0) {
+    graph.push({
+      "@type": "ItemList",
+      name: `Stand-up ${name} \u2014 nadchodz\u0105ce terminy`,
+      url: pageUrl,
+      numberOfItems: Math.max(total, items.length),
+      itemListElement: items.map((item, index) => {
+        const url = absoluteUrl(`/wystep/${item.id}`);
+        return {
+          "@type": "ListItem",
+          position: index + 1,
+          name: item.name,
+          url,
+          item: url,
+        };
+      }),
+    });
+  }
   return {
     "@context": SCHEMA_CONTEXT,
-    "@graph": [
-      breadcrumbList([
-        { name: "Start", url: absoluteUrl("/") },
-        { name: "Trasy", url: absoluteUrl("/trasy") },
-        { name, url: pageUrl },
-      ]),
-    ],
+    "@graph": graph,
   };
 }
