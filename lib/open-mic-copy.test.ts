@@ -68,7 +68,11 @@ test("city snippets name the cycle count, the next approved date, and two furthe
       cycle({ id: 1, name: "Uwaga! Żarty!", venue: "New Vegas Club" }),
       cycle({ id: 2, venue: "Świetlica Wolności" }),
       cycle({ id: 3, venue: "Resort Komedii" }),
-      cycle({ id: 4, name: "Niedziela na wesoło", venue: "Scena (22.11: Klub OCZKI)" }),
+      cycle({
+        id: 4,
+        name: "Niedziela na wesoło",
+        venue: "City24 Restaurant Grill & Bar (22.11: Klub OCZKI)",
+      }),
       ...Array.from({ length: 8 }, (_, index) => cycle({ id: index + 5, venue: `Sala ${index + 1}` })),
     ],
     [
@@ -80,6 +84,13 @@ test("city snippets name the cycle count, the next approved date, and two furthe
         title: "Uwaga! Żarty!",
       }),
       show({ id: 2, open_mic_id: 2, starts_at: "2026-12-03T18:00:00.000Z", venue: "Świetlica Wolności" }),
+      show({
+        id: 6,
+        open_mic_id: 4,
+        starts_at: "2026-12-04T17:00:00.000Z",
+        venue: "Klub OCZKI",
+        title: "Niedziela na wesoło",
+      }),
       show({ id: 3, open_mic_id: 3, starts_at: "2026-12-05T18:00:00.000Z", venue: "Resort Komedii" }),
       show({
         id: 4,

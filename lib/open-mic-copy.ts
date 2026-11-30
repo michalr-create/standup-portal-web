@@ -31,6 +31,21 @@ function shortVenue(value: string | null | undefined): string {
   return clean((value ?? "").replace(/\s*\([^)]*\)/g, " "));
 }
 
+/**
+ * Names written only inside a cycle note, e.g. "City24 (22.11: Klub OCZKI)" → "Klub OCZKI".
+ * A date that uses just that name is a temporary room, not a second standing venue.
+ */
+function parentheticalNames(value: string | null | undefined): string[] {
+  const names: string[] = [];
+  for (const match of (value ?? "").matchAll(/\(([^)]*)\)/g)) {
+    const inner = clean(match[1] ?? "");
+    if (!inner) continue;
+    const named = inner.includes(":") ? clean(inner.slice(inner.lastIndexOf(":") + 1)) : inner;
+    if (named) names.push(fold(named));
+  }
+  return names;
+}
+
 function fold(value: string): string {
   return clean(value).toLocaleLowerCase("pl");
 }
@@ -70,12 +85,19 @@ function cityOf(slot: ApprovedSlot): string {
   return clean(slot.date.city) || clean(slot.cycle.city);
 }
 
+function isTemporaryRoom(slot: ApprovedSlot): boolean {
+  const dateVenue = fold(shortVenue(slot.date.venue));
+  if (!dateVenue) return false;
+  return parentheticalNames(slot.cycle.venue).includes(dateVenue);
+}
+
 function laterVenues(slots: readonly ApprovedSlot[]): string[] {
   const nearest = slots[0] ? venueOf(slots[0]) : "";
   const seen = new Set<string>();
   if (nearest) seen.add(fold(nearest));
   const out: string[] = [];
   for (const slot of slots.slice(1)) {
+    if (isTemporaryRoom(slot)) continue;
     const venue = venueOf(slot);
     if (!venue) continue;
     const key = fold(venue);
