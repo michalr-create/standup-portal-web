@@ -193,8 +193,9 @@ test("city landings keep approved descriptions and stable slugs", () => {
   assert.doesNotMatch(source, /do not invent/i);
   const page = readFileSync(new URL("../app/trasy/[miasto]/screen.tsx", import.meta.url), "utf8");
   assert.match(page, /cityLeadParagraphs\(city\.description\)/);
-  assert.match(page, /cityLeadParagraphs\(resolved\.city\.description\)\[0\]/);
-  assert.match(page, /description: description \|\| null/);
+  assert.match(page, /cityTourDescription\(city, listing\.events, listing\.total\)/);
+  assert.doesNotMatch(page, /cityLeadParagraphs\(resolved\.city\.description\)/);
+  assert.doesNotMatch(page, /preserveDescription/);
   assert.match(page, /Nadchodzące występy stand-up:/);
   assert.match(page, /Stand-up \$\{city\.inCity\}/);
   assert.doesNotMatch(page, /Stand-up w \$\{city\.inCity\}/);

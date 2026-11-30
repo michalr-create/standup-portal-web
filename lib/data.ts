@@ -2415,6 +2415,26 @@ const trasyListingCached = unstable_cache(
   { revalidate: SCHEDULE_REVALIDATE_SECONDS, tags: [CATALOG_CACHE_TAG] },
 );
 
+/** Bucket shared with `getTrasyListing`, so a landing and its metadata hit one cache entry. */
+export function trasyListingBucket(now: Date): number {
+  return Math.floor(now.getTime() / TRASY_BUCKET_MS);
+}
+
+/**
+ * First page of one city with no person, date, or ticket filter.
+ * `cache` dedupes generateMetadata and the page in the same request.
+ * Filtered and later pages keep their own query; the description still reads this.
+ */
+export const getCityCalendarListing = cache(async (cityName: string, bucket: number): Promise<TrasyListing> => {
+  return getTrasyListing(
+    { osoba: "", miasto: cityName, od: "", doDnia: "", bilety: "" },
+    1,
+    PUBLIC_LISTING_PAGE_SIZE,
+    new Date(bucket * TRASY_BUCKET_MS),
+    { nationalCatalog: false },
+  );
+});
+
 export type PublicEventResult = {
   event: TourEvent;
   canonicalId: number;
