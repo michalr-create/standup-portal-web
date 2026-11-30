@@ -283,7 +283,7 @@ test("the graph has one future event per date, a FAQ only of visible questions, 
   assert.equal(openMicEventNodes(cycles, [date({ id: 11, starts_at: "2026-11-01T18:00:00.000Z" })], PAGE, NOW).length, 0);
 });
 
-test("tour eventNode is unchanged: no organizer, and a missing street still drops that show", () => {
+test("tour eventNode has no organizer, and a missing street keeps the city", () => {
   const show = eventNode({
     id: 1033,
     title: "Kacper Ruciński",
@@ -301,24 +301,30 @@ test("tour eventNode is unchanged: no organizer, and a missing street still drop
   });
   assert.equal(show && "organizer" in show, false);
   assert.equal(show?.["@type"], "Event");
-  assert.equal(
-    eventNode({
-      id: 1,
-      title: "Bez ulicy",
-      startsAt: "2027-01-26T18:00:00.000Z",
-      city: "Kraków",
-      venue: "Amondo",
-      venueAddress: null,
-      priceFrom: null,
-      currency: "PLN",
-      status: "on_sale",
-      imageUrl: null,
-      offerUrl: null,
-      performers: [],
-      now: NOW,
-    }),
-    null,
-  );
+  const bare = eventNode({
+    id: 1,
+    title: "Bez ulicy",
+    startsAt: "2027-01-26T18:00:00.000Z",
+    city: "Kraków",
+    venue: "Amondo",
+    venueAddress: null,
+    priceFrom: null,
+    currency: "PLN",
+    status: "on_sale",
+    imageUrl: null,
+    offerUrl: null,
+    performers: [],
+    now: NOW,
+  });
+  assert.equal(bare?.["@type"], "Event");
+  assert.deepEqual((bare?.location as { address: Record<string, unknown> }).address, {
+    "@type": "PostalAddress",
+    addressLocality: "Kraków",
+    addressCountry: "PL",
+  });
+  assert.equal(bare && "organizer" in bare, false);
+  assert.equal(bare && "endDate" in bare, false);
+  assert.equal(bare && "image" in bare, false);
 });
 
 test("the submit form stays noindex and has no Event schema", () => {
