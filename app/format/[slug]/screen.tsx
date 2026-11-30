@@ -4,7 +4,7 @@ import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { getAllShows, getShowBySlug, getShowEpisodesPage } from "@/lib/data";
 import { showAliasTarget } from "@/lib/slug-alias-lookup";
 import { slugRedirectPath } from "@/lib/slug-redirect";
-import { contentMetadata } from "@/lib/seo";
+import { contentMetadata, withSeoCopyOverride } from "@/lib/seo";
 import JsonLd from "@/app/components/JsonLd";
 import { formatPageGraph } from "@/lib/jsonld";
 import ProgramCatalog from "@/app/components/ProgramCatalog";
@@ -51,12 +51,18 @@ export async function formatMetadata(slug: string, page: number): Promise<Metada
     await redirectLegacyShow(slug, page);
     notFound();
   }
+  const copy = withSeoCopyOverride(
+    `/format/${show.slug}`,
+    `${show.name} \u2014 odcinki i nagrania`,
+    show.description,
+  );
   return contentMetadata({
-    title: `${show.name} \u2014 odcinki i nagrania`,
-    description: show.description,
+    title: copy.title,
+    description: copy.description,
     fallbackDescription: `Nagrania i odcinki formatu ${show.name} w polskim stand-upie.`,
     pathname: `/format/${show.slug}`,
     page,
+    preserveDescription: copy.preserveDescription,
   });
 }
 

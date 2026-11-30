@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getAllPeople, getPersonBySlug, getItemsByPersonSlug, getDefaultShowsForPerson, countUpcomingEventsForPerson, getPersonYouTubeUrls } from "@/lib/data";
-import { contentMetadata } from "@/lib/seo";
+import { contentMetadata, withSeoCopyOverride } from "@/lib/seo";
 import JsonLd from "@/app/components/JsonLd";
 import { personPageGraph } from "@/lib/jsonld";
 import FormatCard from "@/app/components/FormatCard";
@@ -50,13 +50,19 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     notFound();
   }
   const portrait = resolvePersonPortrait(person);
+  const copy = withSeoCopyOverride(
+    `/standuper/${person.slug}`,
+    `${person.name} \u2014 stand-up, nagrania i wyst\u0119py`,
+    person.bio,
+  );
   return contentMetadata({
-    title: `${person.name} \u2014 stand-up, nagrania i wyst\u0119py`,
-    description: person.bio,
+    title: copy.title,
+    description: copy.description,
     fallbackDescription: `Nagrania, specjale, formaty i nadchodz\u0105ce wyst\u0119py: ${person.name} w polskim stand-upie.`,
     pathname: `/standuper/${person.slug}`,
     openGraphType: "profile",
     image: portrait?.ogImage ?? null,
+    preserveDescription: copy.preserveDescription,
   });
 }
 

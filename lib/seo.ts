@@ -105,6 +105,18 @@ export function fixBrokenDiacritics(text: string): string {
   return text.replace(/\b(Krotkie|krotkie|wystepow|materialy)\b/g, (word) => BROKEN_DIACRITICS[word] ?? word);
 }
 
+const TRAILING_CLIP_PUNCT = /[\s,;:.!?…—–-]+$/u;
+
+/**
+ * Meta description of at most `max` characters.
+ * Text that already fits is returned with whitespace collapsed and trimmed.
+ * Longer text keeps the last sentence end (`.`, `!`, `?`, or `…` followed by
+ * a space or the end of the string) that still fits, including that mark.
+ * Otherwise it cuts at the last space so the result plus `…` fits, after
+ * dropping a trailing comma, dash, or other punctuation. Words stay whole,
+ * including hyphenated ones such as `40-latka`. A token with no space inside
+ * the budget is sliced to `max`: there is no boundary to keep.
+ */
 export function clipDescription(
   text: string | null | undefined,
   fallback: string,
@@ -113,7 +125,84 @@ export function clipDescription(
   const normalized = fixBrokenDiacritics((text ?? "").replace(/\s+/g, " ").trim());
   const chosen = normalized || fixBrokenDiacritics(fallback.replace(/\s+/g, " ").trim());
   if (chosen.length <= max) return chosen;
-  return chosen.slice(0, max).trimEnd();
+
+  const sentenceEnd = /[.!?…](?=\s|$)/g;
+  let sentenceCut = -1;
+  for (const match of chosen.matchAll(sentenceEnd)) {
+    const index = match.index ?? -1;
+    if (index < 0 || index >= max) break;
+    sentenceCut = index;
+  }
+  if (sentenceCut >= 0) return chosen.slice(0, sentenceCut + 1);
+
+  const ellipsis = "…";
+  const budget = max - ellipsis.length;
+  let boundary = -1;
+  for (let index = Math.min(budget, chosen.length - 1); index >= 0; index -= 1) {
+    if (/\s/.test(chosen[index] ?? "")) {
+      boundary = index;
+      break;
+    }
+  }
+  if (boundary <= 0) return chosen.slice(0, max).trimEnd();
+  const head = chosen.slice(0, boundary).replace(TRAILING_CLIP_PUNCT, "");
+  if (!head || head.length + ellipsis.length > max) return chosen.slice(0, max).trimEnd();
+  return head + ellipsis;
+}
+
+export type SeoCopyOverride = {
+  /** Document title without the " — parska." suffix. Omit to keep the generated title. */
+  title?: string;
+  description: string;
+};
+
+/**
+ * Hand-written meta copy for a few URLs. Titles omit the layout suffix;
+ * `withSiteTitle` adds it for the document title and the social tags.
+ * Descriptions are the Google wording and are not clipped.
+ */
+export const SEO_COPY_OVERRIDES: Readonly<Record<string, SeoCopyOverride>> = {
+  "/format/zero-presji": {
+    title: "Zero Presji Show — odcinki stand-up",
+    description:
+      "Zero Presji Show — odcinki stand-up z gośćmi. Prowadzą Kacper Ruciński, Czarek Sikora i Wojciech Tremiszewski; nagrania z lat 2025–2026 oglądaj na parska.",
+  },
+  "/format/masz-minute": {
+    title: "Masz minutę — program komediowy, odcinki",
+    description:
+      "„Masz minutę” to program komediowy z gośćmi. Grają Adam Sobaniec, Łukasz Kowalski, Mieszko Minkiewicz i Sebastian Rejent. Odcinki z lat 2023–2026 na parska.",
+  },
+  "/format/litosci": {
+    title: "Litości — improwizowany stand-up, odcinki",
+    description:
+      "„Litości” — improwizowany stand-up na żywo, z publicznością. Regularnie grają Łukasz Wolski, Krzysztof Kasparek i Tomek Machnicki. Odcinki z lat 2023–2026.",
+  },
+  "/standuper/adam-gajda": {
+    description:
+      "Adam Gajda — polski stand-uper. Zobacz nagrania jego stand-upu, m.in. „Żółwik” z Festiwalu Komedii SZPAK, oraz występy w „Litości” i podcaście BITy.",
+  },
+  "/standuper/bartosz-gajda": {
+    title: "Bartosz Gajda — stand-up, programy i występy",
+    description:
+      "Bartosz Gajda — programy „Nie jestem frajerem” (2020), „Stand up dla 40-latka” (2024) i „Cienka czerwona linia” (2026). Nagrania i terminy występów na parska.",
+  },
+};
+
+/** Generated title and description, replaced when this pathname has hand-written copy. */
+export function withSeoCopyOverride(
+  pathname: string,
+  generatedTitle: string,
+  generatedDescription: string | null | undefined,
+): { title: string; description: string | null | undefined; preserveDescription: boolean } {
+  const override = SEO_COPY_OVERRIDES[pathname];
+  if (!override) {
+    return { title: generatedTitle, description: generatedDescription, preserveDescription: false };
+  }
+  return {
+    title: override.title ?? generatedTitle,
+    description: override.description,
+    preserveDescription: true,
+  };
 }
 
 /** Positive listing page. Missing, `1`, and invalid values stay on page 1. */
@@ -157,8 +246,9 @@ type ContentMetadataInput = {
   image?: string | null;
   /**
    * Keep an approved description that is already final.
-   * Open-mic city templates are 162–167 characters; clipping them at 160
-   * would cut the last sentence. Every other page stays clipped.
+   * Open-mic city templates are 162–167 characters, and the hand-written
+   * SEO overrides are the wording Google should see. Clipping either would
+   * cut a sentence. Every other page stays clipped.
    */
   preserveDescription?: boolean;
 };

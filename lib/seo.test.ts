@@ -12,6 +12,8 @@ import {
   clipDescription,
   contentMetadata,
   fixBrokenDiacritics,
+  SEO_COPY_OVERRIDES,
+  withSeoCopyOverride,
   isBlockedSitemapPath,
   listingCanonical,
   noindexMetadata,
@@ -57,6 +59,184 @@ test("descriptions clip to 160 and restore broken category diacritics", () => {
   assert.equal(clipDescription("  ", "Nagrania."), "Nagrania.");
   assert.equal(clipDescription(null, "Nagrania."), "Nagrania.");
   assert.equal(clipDescription("Krotkie\nklipy", "fallback"), "Kr\u00f3tkie klipy");
+});
+
+test("clipDescription keeps a short text, a sentence, or a whole word", () => {
+  assert.equal(clipDescription("  Krótki opis stand-upu.  ", "fallback"), "Krótki opis stand-upu.");
+  assert.equal(clipDescription("ą".repeat(160), "fallback"), "ą".repeat(160));
+
+  const first = "Pierwsze zdanie jest krótkie.";
+  const second = " Drugie też.";
+  const unfinished = " " + "niedokończone zdanie bez kropki ".repeat(8);
+  const sentences = first + second + unfinished;
+  assert.equal(sentences.length > 160, true);
+  assert.equal(clipDescription(sentences, "fallback"), first + second);
+  assert.notEqual(clipDescription(sentences, "fallback"), first);
+  assert.equal(clipDescription(null, sentences), first + second);
+  assert.equal(
+    clipDescription("Czy to już koniec? " + "słowo ".repeat(40), "fallback"),
+    "Czy to już koniec?",
+  );
+  assert.equal(
+    clipDescription("Zapowiedź kończy się tutaj… " + "słowo ".repeat(40), "fallback"),
+    "Zapowiedź kończy się tutaj…",
+  );
+
+  const commaCut = "alfa ".repeat(30) + "beta, " + "gamma ".repeat(10);
+  assert.equal(clipDescription(commaCut, "fallback"), "alfa ".repeat(30) + "beta…");
+  const dashCut = "alfa ".repeat(30) + "beta— " + "gamma ".repeat(10);
+  assert.equal(clipDescription(dashCut, "fallback"), "alfa ".repeat(30) + "beta…");
+  assert.equal(clipDescription(commaCut, "fallback").length <= 160, true);
+  assert.equal(clipDescription(commaCut, "fallback").includes("beta,…"), false);
+
+  const keptHyphen = "wyraz ".repeat(24) + "40-latka " + "kontynuacja ".repeat(5);
+  const kept = clipDescription(keptHyphen, "fallback");
+  assert.equal(kept, "wyraz ".repeat(24) + "40-latka…");
+  assert.equal(kept.length <= 160, true);
+  assert.equal(kept.includes("40-lat…"), false);
+
+  const splitHyphen = "wyraz ".repeat(26) + "40-latka " + "dalej ".repeat(10);
+  const omitted = clipDescription(splitHyphen, "fallback");
+  assert.equal(omitted, "wyraz ".repeat(25) + "wyraz…");
+  assert.equal(omitted.includes("40-"), false);
+  assert.equal(splitHyphen.slice(0, 160).includes("40-l"), true);
+
+  const polish = "Zażółć gęślą jaźń ".repeat(15);
+  const polishClip = clipDescription(polish, "fallback");
+  assert.equal(polishClip, "Zażółć gęślą jaźń ".repeat(8) + "Zażółć gęślą…");
+  assert.equal(polishClip.length <= 160, true);
+  assert.match(polishClip, /[ąćęłńóśźż]/);
+  assert.equal(polishClip.endsWith("gęślą…"), true);
+
+  assert.equal(clipDescription("ą".repeat(180), "fallback"), "ą".repeat(160));
+  assert.equal(clipDescription("ą".repeat(180), "fallback").includes("…"), false);
+  assert.equal(clipDescription("b".repeat(170) + " koniec", "fallback"), "b".repeat(160));
+});
+
+const SEO_OVERRIDE_EXPECTATIONS: Record<string, { title?: string; description: string; generatedTitle: string }> = {
+  "/format/zero-presji": {
+    title: "Zero Presji Show — odcinki stand-up",
+    description:
+      "Zero Presji Show — odcinki stand-up z gośćmi. Prowadzą Kacper Ruciński, Czarek Sikora i Wojciech Tremiszewski; nagrania z lat 2025–2026 oglądaj na parska.",
+    generatedTitle: "Zero Presji Show — odcinki i nagrania",
+  },
+  "/format/masz-minute": {
+    title: "Masz minutę — program komediowy, odcinki",
+    description:
+      "„Masz minutę” to program komediowy z gośćmi. Grają Adam Sobaniec, Łukasz Kowalski, Mieszko Minkiewicz i Sebastian Rejent. Odcinki z lat 2023–2026 na parska.",
+    generatedTitle: "Masz minutę — odcinki i nagrania",
+  },
+  "/format/litosci": {
+    title: "Litości — improwizowany stand-up, odcinki",
+    description:
+      "„Litości” — improwizowany stand-up na żywo, z publicznością. Regularnie grają Łukasz Wolski, Krzysztof Kasparek i Tomek Machnicki. Odcinki z lat 2023–2026.",
+    generatedTitle: "Litości — odcinki i nagrania",
+  },
+  "/standuper/adam-gajda": {
+    description:
+      "Adam Gajda — polski stand-uper. Zobacz nagrania jego stand-upu, m.in. „Żółwik” z Festiwalu Komedii SZPAK, oraz występy w „Litości” i podcaście BITy.",
+    generatedTitle: "Adam Gajda — stand-up, nagrania i występy",
+  },
+  "/standuper/bartosz-gajda": {
+    title: "Bartosz Gajda — stand-up, programy i występy",
+    description:
+      "Bartosz Gajda — programy „Nie jestem frajerem” (2020), „Stand up dla 40-latka” (2024) i „Cienka czerwona linia” (2026). Nagrania i terminy występów na parska.",
+    generatedTitle: "Bartosz Gajda — stand-up, nagrania i występy",
+  },
+};
+
+function absoluteTitle(title: unknown): string {
+  if (title && typeof title === "object" && "absolute" in title && typeof title.absolute === "string") {
+    return title.absolute;
+  }
+  return "";
+}
+
+test("hand-written SEO overrides are emitted exactly", () => {
+  assert.deepEqual(Object.keys(SEO_COPY_OVERRIDES).sort(), Object.keys(SEO_OVERRIDE_EXPECTATIONS).sort());
+  for (const [pathname, expected] of Object.entries(SEO_OVERRIDE_EXPECTATIONS)) {
+    const override = SEO_COPY_OVERRIDES[pathname];
+    assert.ok(override, pathname);
+    assert.equal(override.description, expected.description);
+    assert.equal(override.title, expected.title);
+    const copy = withSeoCopyOverride(pathname, expected.generatedTitle, "Opis z bazy, który nie może trafić do meta.");
+    assert.equal(copy.preserveDescription, true);
+    assert.equal(copy.title, expected.title ?? expected.generatedTitle);
+    assert.equal(copy.description, expected.description);
+    const meta = contentMetadata({
+      title: copy.title,
+      description: copy.description,
+      fallbackDescription: "Fallback, którego nie wolno użyć.",
+      pathname,
+      page: pathname === "/format/zero-presji" ? 2 : 1,
+      preserveDescription: copy.preserveDescription,
+      openGraphType: pathname.startsWith("/standuper/") ? "profile" : "website",
+    });
+    const social = withSiteTitle(copy.title);
+    assert.equal(meta.description, expected.description);
+    assert.equal(meta.openGraph?.description, expected.description);
+    assert.equal(meta.twitter?.description, expected.description);
+    assert.equal(absoluteTitle(meta.title), social);
+    assert.equal(meta.openGraph?.title, social);
+    assert.equal(meta.twitter?.title, social);
+    assert.equal(meta.description?.includes(" — parska."), false);
+    assert.equal(social.endsWith(" — parska."), true);
+    assert.equal(meta.robots, undefined);
+    assert.notEqual(meta.description, "Opis z bazy, który nie może trafić do meta.");
+    if (expected.description.length > 160) {
+      assert.notEqual(meta.description, clipDescription(expected.description, "fallback"));
+    }
+  }
+
+  const zero = contentMetadata({
+    title: withSeoCopyOverride(
+      "/format/zero-presji",
+      "Zero Presji Show — odcinki i nagrania",
+      null,
+    ).title,
+    description: SEO_OVERRIDE_EXPECTATIONS["/format/zero-presji"]?.description,
+    fallbackDescription: "fallback",
+    pathname: "/format/zero-presji",
+    page: 2,
+    preserveDescription: true,
+  });
+  assert.equal(zero.alternates?.canonical, "https://parska.pl/format/zero-presji?page=2");
+
+  const adamTitle = "Adam Gajda — stand-up, nagrania i występy";
+  const adam = withSeoCopyOverride("/standuper/adam-gajda", adamTitle, "Bio z bazy zostaje w JSON-LD.");
+  assert.equal(adam.title, adamTitle);
+  assert.equal("title" in (SEO_COPY_OVERRIDES["/standuper/adam-gajda"] ?? {}), false);
+
+  const long = `${SEO_OVERRIDE_EXPECTATIONS["/format/litosci"]?.description} Drugie zdanie przekracza limit meta.`;
+  assert.equal(long.length > 160, true);
+  const kept = contentMetadata({
+    title: "Litości — improwizowany stand-up, odcinki",
+    description: long,
+    fallbackDescription: "fallback",
+    pathname: "/format/litosci",
+    preserveDescription: true,
+  });
+  assert.equal(kept.description, long);
+  assert.equal(kept.openGraph?.description, long);
+  assert.equal(kept.twitter?.description, long);
+  assert.notEqual(kept.description, clipDescription(long, "fallback"));
+
+  const untouched = withSeoCopyOverride("/format/wahanie", "Wahanie — odcinki i nagrania", "Opis formatu.");
+  assert.equal(untouched.preserveDescription, false);
+  assert.equal(untouched.title, "Wahanie — odcinki i nagrania");
+  assert.equal(untouched.description, "Opis formatu.");
+
+  const format = readFileSync(new URL("../app/format/[slug]/screen.tsx", import.meta.url), "utf8");
+  const profile = readFileSync(new URL("../app/standuper/[slug]/page.tsx", import.meta.url), "utf8");
+  const qFormat = readFileSync(new URL("../app/q/format/[slug]/page.tsx", import.meta.url), "utf8");
+  assert.match(format, /withSeoCopyOverride\(\s*`\/format\/\$\{show\.slug\}`,\s*`\$\{show\.name\} \\u2014 odcinki i nagrania`,\s*show\.description,/);
+  assert.match(format, /preserveDescription: copy\.preserveDescription/);
+  assert.match(format, /\{show\.description\}/);
+  assert.match(profile, /withSeoCopyOverride\(/);
+  assert.match(profile, /`\$\{person\.name\} \\u2014 stand-up, nagrania i wyst\\u0119py`/);
+  assert.match(profile, /bio: person\.bio/);
+  assert.match(profile, /\{person\.bio\}/);
+  assert.match(qFormat, /return formatMetadata\(slug, pageFromSearch\(query\.page\)\)/);
 });
 
 test("public metadata is unique, canonical, and branded once", () => {
