@@ -11,8 +11,10 @@ import {
 } from "@/lib/open-mic-cities";
 import { getOpenMicCatalog } from "@/lib/open-mic-data";
 import { openMicPageGraph } from "@/lib/open-mic-jsonld";
+import { openMicListDescription } from "@/lib/open-mic-copy";
 import {
   buildOpenMicView,
+  emptyOpenMicFilters,
   openMicFacetRedirect,
   parseOpenMicSearchParams,
   type OpenMicSearch,
@@ -20,12 +22,19 @@ import {
 import { absoluteUrl, contentMetadata } from "@/lib/seo";
 import OpenMicScreen from "./OpenMicScreen";
 
-export const metadata: Metadata = contentMetadata({
-  title: OPEN_MIC_TITLE,
-  description: OPEN_MIC_DESCRIPTION,
-  fallbackDescription: OPEN_MIC_DESCRIPTION,
-  pathname: "/open-mic",
-});
+export async function openMicMetadata(): Promise<Metadata> {
+  const now = new Date();
+  const catalog = await getOpenMicCatalog(now);
+  const view = catalog.ok
+    ? buildOpenMicView(catalog.cycles, catalog.dates, emptyOpenMicFilters(), now)
+    : null;
+  return contentMetadata({
+    title: OPEN_MIC_TITLE,
+    description: view ? openMicListDescription(view.cycles, view.dates, now) : null,
+    fallbackDescription: OPEN_MIC_DESCRIPTION,
+    pathname: "/open-mic",
+  });
+}
 
 export const revalidate = 1800;
 

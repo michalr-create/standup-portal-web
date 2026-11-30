@@ -11,7 +11,6 @@ import {
   openMicCityByName,
   openMicCityBySlug,
   openMicCityCountLabel,
-  openMicCityDescription,
   openMicCityFaqs,
   openMicCityHeading,
   openMicCityTitle,
@@ -77,19 +76,15 @@ test("only the seven cities with two or more public cycles get a landing", () =>
     if (tour) assert.equal(city.inCity, tour.inCity, city.name);
     assert.equal(openMicCityHeading(city), `Open mic ${city.inCity}`);
     assert.equal(openMicCityTitle(city), `Open mic ${city.name} — terminy i zapisy`);
-    const description = openMicCityDescription(city);
-    assert.equal(
-      description,
-      `Open miki stand-upowe ${city.inCity}: sceny, zapisy i najbliższe terminy. Część wieczorów ma wstęp wolny, część bilety. parska.pl nie sprzedaje biletów we własnej kasie.`,
-    );
     const meta = contentMetadata({
       title: openMicCityTitle(city),
-      description,
-      fallbackDescription: description,
+      description: "Open mic test.",
+      fallbackDescription: "Open mic test.",
       pathname: `/open-mic/${city.slug}`,
-      preserveDescription: true,
     });
-    assert.equal(meta.description, description);
+    assert.equal(meta.description, "Open mic test.");
+    assert.equal(meta.openGraph?.description, "Open mic test.");
+    assert.equal(meta.twitter?.description, "Open mic test.");
     assert.equal(meta.alternates?.canonical, `https://parska.pl/open-mic/${city.slug}`);
     assert.equal(meta.robots, undefined);
     const faqs = openMicCityFaqs();
@@ -108,15 +103,6 @@ test("only the seven cities with two or more public cycles get a landing", () =>
   for (const entry of OPEN_MIC_CITIES) {
     assert.equal(openMicCityCountLabel(2, entry), `2 ${entry.inCity}`, entry.name);
   }
-
-  const clipped = contentMetadata({
-    title: "Open mic Wrocław — terminy i zapisy",
-    description: openMicCityDescription(openMicCityBySlug("wroclaw")!),
-    fallbackDescription: "fallback",
-    pathname: "/open-mic/wroclaw",
-  });
-  assert.ok((clipped.description ?? "").length <= 160);
-  assert.notEqual(clipped.description, openMicCityDescription(openMicCityBySlug("wroclaw")!));
 });
 
 test("catalog intros do not treat to-verify cycles as date-confirmed", () => {
@@ -253,7 +239,8 @@ test("pages keep the approved copy, crawlable city links, and the existing contr
   assert.match(screen, /aria-label="Pytania"/);
 
   assert.match(cityPage, /contentMetadata\(/);
-  assert.match(cityPage, /preserveDescription: true/);
+  assert.match(cityPage, /openMicCityDescription\(/);
+  assert.doesNotMatch(cityPage, /preserveDescription/);
   assert.match(cityPage, /openMicCityFaqs/);
   assert.match(cityPage, /openMicCityFaqNote/);
   assert.match(cityPage, /name: "Open mic"/);

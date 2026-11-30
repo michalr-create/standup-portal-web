@@ -1,9 +1,12 @@
-import { OpenMicRoute, metadata } from "@/app/open-mic/screen";
+import type { Metadata } from "next";
+import { OpenMicRoute, openMicMetadata } from "@/app/open-mic/screen";
 import type { OpenMicSearch } from "@/lib/open-mics";
 
 export const dynamic = "force-dynamic";
 
-export { metadata };
+export function generateMetadata(): Promise<Metadata> {
+  return openMicMetadata();
+}
 
 type Props = { searchParams: Promise<OpenMicSearch> };
 

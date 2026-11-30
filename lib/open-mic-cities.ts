@@ -158,10 +158,6 @@ export function openMicCityCountLabel(count: number, city: OpenMicCity): string 
   return `${count} ${city.inCity}`;
 }
 
-export function openMicCityDescription(city: OpenMicCity): string {
-  return `Open miki stand-upowe ${city.inCity}: sceny, zapisy i najbliższe terminy. Część wieczorów ma wstęp wolny, część bilety. parska.pl nie sprzedaje biletów we własnej kasie.`;
-}
-
 /** First three national questions. The city sentence is separate visible copy, not a fourth question. */
 export function openMicCityFaqs(): OpenMicFaq[] {
   return OPEN_MIC_FAQS.slice(0, 3).map((item) => ({ question: item.question, answer: item.answer }));

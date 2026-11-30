@@ -3,9 +3,9 @@ import { notFound, permanentRedirect } from "next/navigation";
 import JsonLd from "@/app/components/JsonLd";
 import { getOpenMicCatalog } from "@/lib/open-mic-data";
 import { openMicPageGraph } from "@/lib/open-mic-jsonld";
+import { openMicCityDescription, openMicCityFallbackDescription } from "@/lib/open-mic-copy";
 import {
   OPEN_MIC_CITIES,
-  openMicCityDescription,
   openMicCityFaqNote,
   openMicCityFaqs,
   openMicCityHeading,
@@ -31,13 +31,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const resolved = resolveOpenMicCityParam(miasto);
   if (!resolved) notFound();
   if (resolved.redirect) permanentRedirect(`/open-mic/${resolved.city.slug}`);
-  const description = openMicCityDescription(resolved.city);
+  const city = resolved.city;
+  const now = new Date();
+  const catalog = await getOpenMicCatalog(now);
+  const view = catalog.ok
+    ? buildOpenMicView(catalog.cycles, catalog.dates, { ...emptyOpenMicFilters(), miasto: city.name }, now)
+    : null;
   return contentMetadata({
-    title: openMicCityTitle(resolved.city),
-    description,
-    fallbackDescription: description,
-    pathname: `/open-mic/${resolved.city.slug}`,
-    preserveDescription: true,
+    title: openMicCityTitle(city),
+    description: view ? openMicCityDescription(city, view.cycles, view.dates, now) : null,
+    fallbackDescription: openMicCityFallbackDescription(city),
+    pathname: `/open-mic/${city.slug}`,
   });
 }
 

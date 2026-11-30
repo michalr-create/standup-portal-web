@@ -246,9 +246,8 @@ type ContentMetadataInput = {
   image?: string | null;
   /**
    * Keep an approved description that is already final.
-   * Open-mic city templates are 162–167 characters, and the hand-written
-   * SEO overrides are the wording Google should see. Clipping either would
-   * cut a sentence. Every other page stays clipped.
+   * Hand-written SEO overrides are the wording Google should see.
+   * Clipping them would cut a sentence. Every other page stays clipped.
    */
   preserveDescription?: boolean;
 };
