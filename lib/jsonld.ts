@@ -1,4 +1,5 @@
 import { cityLandingByName } from "./city-landings.ts";
+import { eventSchemaDescription, eventSchemaName } from "./event-seo.ts";
 import { absoluteUrl, SITE_NAME, SITE_ORIGIN } from "./seo.ts";
 import { PUBLIC_SLUG } from "./slugify.ts";
 
@@ -192,7 +193,7 @@ const POSTAL_CODE = /\b(\d{2}-\d{3})\b/;
 /**
  * PostalAddress from a venue line. A confident split is street + XX-XXX.
  * Anything else keeps the whole line in streetAddress. City comes from the column.
- * Empty address returns null so the caller can skip Event.
+ * Empty address returns null. The event caller then keeps a city-only address.
  */
 export function postalAddress(venueAddress: string | null | undefined, city: string): JsonLdNode | null {
   const raw = (venueAddress ?? "").trim().replace(/\s+/g, " ");
@@ -231,8 +232,10 @@ export type EventJsonInput = {
   status: string;
   imageUrl: string | null;
   offerUrl: string | null;
+  /** Storefront id when the offer URL host is not the public domain (goingapp.pl). */
+  ticketProvider?: string | null;
   performers: readonly EventPerformerInput[];
-  /** Events that have already started do not get an Event node. */
+  /** Used only to tell a past show from an upcoming one. The node stays either way. */
   now?: Date;
 };
 
@@ -250,19 +253,43 @@ function performerNode(person: EventPerformerInput): JsonLdNode | null {
   return node;
 }
 
+function cityOnlyAddress(city: string): JsonLdNode | null {
+  const locality = city.trim();
+  if (!locality) return null;
+  return {
+    "@type": "PostalAddress",
+    addressLocality: locality,
+    addressCountry: "PL",
+  };
+}
+
+/** A real poster only. The site card and a profile photo are not the event image. */
+function eventPoster(imageUrl: string | null | undefined): string | null {
+  const image = httpUrl(imageUrl);
+  if (!image) return null;
+  try {
+    if (new URL(image).pathname.endsWith("/og-default.png")) return null;
+  } catch {
+    return null;
+  }
+  return image;
+}
+
 /**
- * Google Event, only when the required fields are real.
- * No organizer (parska. is not the promoter), no endDate, no attendance mode.
+ * Google Event when name, venue and start are real.
+ * A missing street still emits PostalAddress with the city.
+ * Past shows stay EventScheduled on the original startDate.
+ * No organizer (parska. is not the promoter), no endDate, no validFrom, no attendance mode.
  */
 export function eventNode(input: EventJsonInput): JsonLdNode | null {
-  const name = (input.title ?? "").trim();
+  const name = eventSchemaName(input.title, input.city);
   const venue = input.venue.trim();
   const startDate = warsawSchemaStart(input.startsAt);
-  const address = postalAddress(input.venueAddress, input.city);
+  const address = postalAddress(input.venueAddress, input.city) ?? cityOnlyAddress(input.city);
   const starts = new Date(input.startsAt);
   const now = input.now ?? new Date();
   if (!name || !venue || !startDate || !address) return null;
-  if (Number.isNaN(starts.getTime()) || starts.getTime() <= now.getTime()) return null;
+  if (Number.isNaN(starts.getTime())) return null;
 
   let eventStatus: string | null = null;
   let availability: string | null = null;
@@ -281,13 +308,27 @@ export function eventNode(input: EventJsonInput): JsonLdNode | null {
     startDate,
     eventStatus,
     inLanguage: EVENT_LANGUAGE,
+    description: eventSchemaDescription({
+      title: input.title,
+      city: input.city,
+      venue,
+      venueAddress: input.venueAddress,
+      startsAt: input.startsAt,
+      priceFrom: input.priceFrom,
+      currency: input.currency,
+      status: input.status,
+      ticketProvider: input.ticketProvider,
+      ticketUrl: input.offerUrl,
+      people: input.performers,
+      now,
+    }),
     location: {
       "@type": "Place",
       name: venue,
       address,
     },
   };
-  const image = httpUrl(input.imageUrl);
+  const image = eventPoster(input.imageUrl);
   if (image) node.image = image;
 
   const offerUrl = httpUrl(input.offerUrl);

@@ -12,7 +12,6 @@ import {
   eventIsPast,
   eventPosterAlt,
   eventPeople,
-  formatEventDate,
   formatEventWhen,
   formatPrice,
   formatRelativeWhen,
@@ -26,6 +25,7 @@ import {
   type TourEvent,
   type TourPerson,
 } from "@/lib/events";
+import { eventMetaDescription, eventMetaTitle } from "@/lib/event-seo";
 import { eventPageGraph } from "@/lib/jsonld";
 import { absoluteUrl, contentMetadata } from "@/lib/seo";
 import { paidExternalUrl } from "@/lib/youtube";
@@ -67,24 +67,30 @@ async function loadEvent(rawId: string): Promise<{ event: TourEvent } | null> {
   return { event: loaded.event };
 }
 
-function documentName(event: TourEvent): string {
-  const title = event.title?.trim() ?? "";
-  return title || eventHeading(event);
-}
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const loaded = await loadEvent((await params).id);
   if (!loaded) notFound();
   const { event } = loaded;
-  const day = formatEventDate(event.starts_at);
-  const names = eventPeople(event)
-    .map((person) => person.name.trim())
-    .filter(Boolean)
-    .join(", ");
+  const now = new Date();
+  const seo = {
+    title: event.title,
+    city: event.city,
+    venue: event.venue,
+    venueAddress: event.venue_address,
+    startsAt: event.starts_at,
+    priceFrom: event.price_from,
+    currency: event.currency,
+    status: event.status,
+    ticketProvider: event.ticket_provider,
+    ticketUrl: event.ticket_url,
+    people: eventPeople(event).map((person) => ({ name: person.name })),
+    now,
+  };
+  const description = eventMetaDescription(seo);
   return contentMetadata({
-    title: `${documentName(event)} \u2014 ${event.city}, ${day}`,
-    description: null,
-    fallbackDescription: `Stand-up: ${names || documentName(event)}. ${event.city}, ${event.venue}.`,
+    title: eventMetaTitle(seo),
+    description,
+    fallbackDescription: description,
     pathname: wystepHref(event.id),
     image: event.image_url,
   });
@@ -156,6 +162,7 @@ export default async function WystepPage({ params }: Props) {
           currency: event.currency,
           status: event.status,
           imageUrl: poster,
+          ticketProvider: event.ticket_provider,
           offerUrl: past ? null : (primary?.href ?? null),
           performers: roster.map((person) => ({ name: person.name, slug: person.slug })),
           now,

@@ -161,6 +161,7 @@ test("event 1033 matches the real Kraków show and skips fields we do not have",
     startDate: "2027-01-26T19:00:00+01:00",
     eventStatus: "https://schema.org/EventScheduled",
     inLanguage: "pl",
+    description: "Występ stand-upowy. W obsadzie Kacper Ruciński. Bilety w sprzedaży na kupbilecik.pl, od 80 zł.",
     image: "https://assets.kupbilecik.pl/img/baza/1000/168_600x400.jpg?1788767530",
     location: {
       "@type": "Place",
@@ -236,11 +237,28 @@ test("event breadcrumbs add the city landing and skip a city that has none", () 
   assert.equal(eventBreadcrumbItems("  ", "Sam występ", "https://parska.pl/wystep/12").length, 3);
 });
 
-test("a show without a street address, or one that already started, has no Event", () => {
-  assert.equal(eventNode({ ...RUCINSKI, venueAddress: null }), null);
-  assert.equal(eventNode({ ...RUCINSKI, venueAddress: "   " }), null);
-  assert.equal(eventNode({ ...RUCINSKI, startsAt: "2026-11-01T18:00:00.000Z" }), null);
+test("a show without a street keeps the city, and a past show keeps EventScheduled", () => {
+  const cityOnly = eventNode({ ...RUCINSKI, venueAddress: null });
+  const cityAddress = (cityOnly?.location as { address: Record<string, unknown> }).address;
+  assert.deepEqual(cityAddress, {
+    "@type": "PostalAddress",
+    addressLocality: "Kraków",
+    addressCountry: "PL",
+  });
+  assert.equal("streetAddress" in cityAddress, false);
+  assert.equal("postalCode" in cityAddress, false);
+  assert.equal(eventNode({ ...RUCINSKI, venueAddress: "   " })?.["@type"], "Event");
   assert.equal(eventNode({ ...RUCINSKI, title: "   " }), null);
+  assert.equal(eventNode({ ...RUCINSKI, venue: "  " }), null);
+  assert.equal(eventNode({ ...RUCINSKI, city: "  ", venueAddress: null }), null);
+
+  const past = eventNode({ ...RUCINSKI, startsAt: "2026-11-01T18:00:00.000Z" });
+  assert.equal(past?.["@type"], "Event");
+  assert.equal(past?.eventStatus, "https://schema.org/EventScheduled");
+  assert.equal(past?.startDate, "2026-11-01T19:00:00+01:00");
+  assert.equal(past && "endDate" in past, false);
+  assert.equal(String(past?.description).includes("Ten występ już się odbył."), true);
+  assert.equal(String(past?.description).includes("2026"), false);
 
   const graph = eventPageGraph({
     ...RUCINSKI,
@@ -253,9 +271,10 @@ test("a show without a street address, or one that already started, has no Event
     ],
   });
   const nodes = graph["@graph"] as Record<string, unknown>[];
-  assert.equal(nodes.length, 1);
+  assert.equal(nodes.length, 2);
   assert.equal(nodes[0]?.["@type"], "BreadcrumbList");
-  assert.equal(JSON.stringify(graph).includes("\"Event\""), false);
+  assert.equal(nodes[1]?.["@type"], "Event");
+  assert.equal(JSON.stringify(graph).includes("\"Event\""), true);
 
   const bill = eventNode({
     ...RUCINSKI,
@@ -358,4 +377,71 @@ test("a format page emits the same Start / Formaty / name trail as the visible c
   );
   assert.equal(JSON.stringify(graph).includes("VideoObject"), false);
   assert.equal(JSON.stringify(graph).includes("Event"), false);
+});
+
+test("event names drop a repeated city and a Stand-up prefix, and skip a fake image", () => {
+  const midas = eventNode({
+    ...RUCINSKI,
+    id: 779,
+    title: "Stand-up: Daniel Midas",
+    startsAt: "2026-12-11T18:00:00.000Z",
+    city: "Poznań",
+    venue: "Sala Ziemi Poznań Congress Center",
+    venueAddress: "ul. Głogowska 10, 60-734, Poznań",
+    priceFrom: 119,
+    ticketProvider: "kupbilecik",
+    offerUrl: "https://www.kupbilecik.pl/pl/event/205788/poznan/stand-up-daniel-midas",
+    imageUrl: "https://assets.kupbilecik.pl/img/baza/10000/9622_600x400.jpg",
+    performers: [{ name: "Daniel Midas", slug: "daniel-midas" }],
+  });
+  assert.equal(midas?.name, "Daniel Midas");
+  assert.equal(
+    midas?.description,
+    "Występ stand-upowy. W obsadzie Daniel Midas. Bilety w sprzedaży na kupbilecik.pl, od 119 zł.",
+  );
+  assert.equal(midas?.image, "https://assets.kupbilecik.pl/img/baza/10000/9622_600x400.jpg");
+  assert.equal(midas && "endDate" in midas, false);
+  assert.equal(midas && "organizer" in midas, false);
+  assert.equal("validFrom" in (midas?.offers as Record<string, unknown>), false);
+
+  const tour = eventNode({
+    ...RUCINSKI,
+    id: 1584,
+    title: "Pacześ x Lotek Tour 2 - Lublin",
+    startsAt: "2027-01-04T18:00:00.000Z",
+    city: "Lublin",
+    venue: "Hala Globus",
+    venueAddress: "ul. Kazimierza Wielkiego 8, 20-611 Lublin",
+    priceFrom: 119,
+    status: "sold_out",
+    imageUrl: null,
+    ticketProvider: "going",
+    offerUrl: "https://goingapp.pl/wydarzenie/paczes-x-lotek-tour-2/lublin-styczen-2027",
+    performers: [
+      { name: "Rafał Pacześ", slug: "rafal-paczes" },
+      { name: "Łukasz Lotek Lodkowski", slug: "lotek" },
+    ],
+  });
+  assert.equal(tour?.name, "Pacześ x Lotek Tour 2");
+  assert.equal(
+    tour?.description,
+    "Występ stand-upowy. Pacześ x Lotek Tour 2. W obsadzie Rafał Pacześ i Łukasz Lotek Lodkowski. Bilety wyprzedane na going.pl, od 119 zł.",
+  );
+  assert.equal(tour && "image" in tour, false);
+  assert.equal(String(tour?.description).includes("Lublin"), false);
+  assert.equal(String(tour?.description).includes("2027"), false);
+  assert.equal((tour?.offers as { availability: string }).availability, "https://schema.org/SoldOut");
+
+  const noted = eventNode({
+    ...RUCINSKI,
+    title: "Pacześ x Lotek Tour 2 - Warszawa // II Termin",
+    city: "Warszawa",
+  });
+  assert.equal(noted?.name, "Pacześ x Lotek Tour 2 // II Termin");
+
+  const fallbackImage = eventNode({
+    ...RUCINSKI,
+    imageUrl: "https://parska.pl/og-default.png",
+  });
+  assert.equal(fallbackImage && "image" in fallbackImage, false);
 });
