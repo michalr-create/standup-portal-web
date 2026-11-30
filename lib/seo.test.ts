@@ -5,6 +5,8 @@ import {
   HOME_DESCRIPTION,
   HOME_TITLE,
   OG_DEFAULT_IMAGE,
+  OG_VIDEO_HEIGHT,
+  OG_VIDEO_WIDTH,
   ROBOTS_DISALLOW,
   SITEMAP_STATIC_PATHS,
   absoluteUrl,
@@ -275,7 +277,10 @@ test("utility pages are noindex and the sitemap drops them", () => {
     googleBot: { index: false, follow: false },
   });
   const policy = robotsPolicy();
-  assert.equal(policy.sitemap, "https://parska.pl/sitemap.xml");
+  assert.deepEqual(policy.sitemap, [
+    "https://parska.pl/sitemap.xml",
+    "https://parska.pl/sitemap-video.xml",
+  ]);
   assert.equal(policy.host, "https://parska.pl");
   assert.deepEqual(policy.rules[0]?.disallow, [...ROBOTS_DISALLOW]);
   for (const path of ["/admin", "/zaloguj", "/ulubione", "/szukaj", "/zglos", "/open-mic/dodaj", "/debug"]) {
@@ -444,6 +449,7 @@ test("special titles name the performer once and paid pages are not videos", () 
   const imageUrl = Array.isArray(images) ? images[0] : images;
   assert.equal(typeof imageUrl === "object" && imageUrl && "url" in imageUrl ? imageUrl.url : "", "https://abelardgiza.pl/wentyl.jpg");
   assert.equal(JSON.stringify(images).includes("og-default.png"), false);
+  assert.equal(paid.openGraph && "videos" in paid.openGraph ? paid.openGraph.videos : undefined, undefined);
 
   const free = contentMetadata({
     title: "Piniata — specjal stand-up",
@@ -451,9 +457,54 @@ test("special titles name the performer once and paid pages are not videos", () 
     fallbackDescription: "Pełny program stand-up.",
     pathname: "/specjale/piniata",
     openGraphType: "video.other",
-    image: "https://i.ytimg.com/vi/abc/hqdefault.jpg",
+    image: "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",
+    videoId: "abcdefghijk",
   });
   assert.equal(free.openGraph?.type, "video.other");
+  assert.equal(free.description, "Opis programu.");
+  assert.deepEqual(free.openGraph && "videos" in free.openGraph ? free.openGraph.videos : undefined, [
+    {
+      url: "https://www.youtube.com/embed/abcdefghijk",
+      secureUrl: "https://www.youtube.com/embed/abcdefghijk",
+      type: "text/html",
+      width: OG_VIDEO_WIDTH,
+      height: OG_VIDEO_HEIGHT,
+    },
+  ]);
+  assert.equal(OG_VIDEO_WIDTH, 1280);
+  assert.equal(OG_VIDEO_HEIGHT, 720);
+  const freeImages = free.openGraph?.images;
+  const freeImage = Array.isArray(freeImages) ? freeImages[0] : freeImages;
+  assert.equal(
+    typeof freeImage === "object" && freeImage && "url" in freeImage ? freeImage.url : "",
+    "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",
+  );
+
+  const websiteWithId = contentMetadata({
+    title: "Wentyl",
+    description: "Płatny.",
+    fallbackDescription: "Płatny.",
+    pathname: "/specjale/abelard-giza-wentyl-2026",
+    openGraphType: "website",
+    videoId: "abcdefghijk",
+  });
+  assert.equal(websiteWithId.openGraph?.type, "website");
+  assert.equal(
+    websiteWithId.openGraph && "videos" in websiteWithId.openGraph ? websiteWithId.openGraph.videos : undefined,
+    undefined,
+  );
+
+  const videoWithoutId = contentMetadata({
+    title: "Piniata — specjal stand-up",
+    description: "Opis programu.",
+    fallbackDescription: "Pełny program stand-up.",
+    pathname: "/specjale/piniata",
+    openGraphType: "video.other",
+  });
+  assert.equal(
+    videoWithoutId.openGraph && "videos" in videoWithoutId.openGraph ? videoWithoutId.openGraph.videos : undefined,
+    undefined,
+  );
 });
 
 test("homepage and imageless listings use the default Open Graph card", () => {
@@ -488,6 +539,7 @@ test("homepage and imageless listings use the default Open Graph card", () => {
     assert.deepEqual(listing.openGraph?.images, [OG_DEFAULT_IMAGE]);
     assert.deepEqual(listing.twitter?.images, [OG_DEFAULT_IMAGE]);
     assert.equal(listing.twitter?.card, "summary_large_image");
+    assert.equal(listing.openGraph && "videos" in listing.openGraph ? listing.openGraph.videos : undefined, undefined);
   }
 
   for (const image of [null, undefined, "", "   "]) {

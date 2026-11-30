@@ -57,6 +57,7 @@ test("show ids revalidate the format page and the formaty index", () => {
     "/formaty",
     "/nostalgia",
     "/rankingi",
+    "/sitemap-video.xml",
     "/sitemap.xml",
     "/specjale",
     "/specjale/2026",
@@ -105,6 +106,7 @@ test("content_tags payload keeps removed tag ids and the parent item", () => {
     "/",
     "/nostalgia",
     "/rankingi",
+    "/sitemap-video.xml",
     "/sitemap.xml",
     "/specjale",
     "/specjale/2026",
@@ -132,6 +134,7 @@ test("a special slug refreshes its page and the sitemap", () => {
   assert.equal(paths.includes("/specjale/abelard-giza-wentyl-2026"), true);
   assert.equal(paths.includes("/specjale/stary-slug"), true);
   assert.equal(paths.includes("/sitemap.xml"), true);
+  assert.equal(paths.includes("/sitemap-video.xml"), true);
   assert.equal(paths.includes("/specjale"), true);
   assert.equal(paths.includes("/specjale/2026"), true);
   assert.equal(paths.includes("/specjale/najlepsze"), true);

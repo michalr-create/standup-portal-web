@@ -2,6 +2,7 @@ import type { Metadata, MetadataRoute } from "next";
 import { CITY_LANDINGS } from "./city-landings.ts";
 import { OPEN_MIC_CITIES } from "./open-mic-cities.ts";
 import { isPublicContentSlug, PUBLIC_SLUG } from "./slugify.ts";
+import { youtubePlayerUrl } from "./youtube.ts";
 
 /** Canonical origin. Public URLs stay on the apex host, never www. */
 export const SITE_ORIGIN = "https://parska.pl";
@@ -245,6 +246,11 @@ type ContentMetadataInput = {
   openGraphType?: "website" | "profile" | "video.other";
   image?: string | null;
   /**
+   * Free YouTube special only. Adds og:video for that embed player.
+   * Paid pages and every other route leave this unset.
+   */
+  videoId?: string | null;
+  /**
    * Keep an approved description that is already final.
    * Open-mic city templates are 162–167 characters, and the hand-written
    * SEO overrides are the wording Google should see. Clipping either would
@@ -270,19 +276,35 @@ export function contentMetadata(input: ContentMetadataInput): Metadata {
   const socialTitle = withSiteTitle(input.title);
   const image = absoluteImage(input.image);
   const images = image ? [{ url: image }] : [OG_DEFAULT_IMAGE];
+  const openGraphType = input.openGraphType ?? "website";
+  const player =
+    openGraphType === "video.other" && input.videoId ? youtubePlayerUrl(input.videoId) : null;
   return {
     // Absolute so the layout template cannot append a second " — parska.".
     title: { absolute: socialTitle },
     description,
     alternates: { canonical: url },
     openGraph: {
-      type: input.openGraphType ?? "website",
+      type: openGraphType,
       locale: SITE_LOCALE,
       url,
       siteName: SITE_NAME,
       title: socialTitle,
       description,
       images,
+      ...(player
+        ? {
+            videos: [
+              {
+                url: player,
+                secureUrl: player,
+                type: "text/html",
+                width: OG_VIDEO_WIDTH,
+                height: OG_VIDEO_HEIGHT,
+              },
+            ],
+          }
+        : {}),
     },
     twitter: {
       card: "summary_large_image",
@@ -341,6 +363,21 @@ export function specialFallbackDescription(people: readonly { name: string }[], 
   return `${who} Oglądaj na parska.`;
 }
 
+/** VideoObject.description: the trimmed blurb, or the same fallback the page already uses. */
+export function specialSchemaDescription(
+  description: string | null | undefined,
+  people: readonly { name: string }[],
+  isPaid: boolean,
+): string {
+  const trimmed = (description ?? "").trim();
+  if (trimmed) return trimmed;
+  return specialFallbackDescription(people, isPaid);
+}
+
+/** 16:9 player frame. The catalog does not store pixel size, so this pair is fixed. */
+export const OG_VIDEO_WIDTH = 1280;
+export const OG_VIDEO_HEIGHT = 720;
+
 export function noindexMetadata(title: string, pathname: string, description?: string): Metadata {
   const url = absoluteUrl(pathname);
   const socialTitle = withSiteTitle(title);
@@ -374,7 +411,7 @@ export function robotsPolicy(): MetadataRoute.Robots {
         disallow: [...ROBOTS_DISALLOW],
       },
     ],
-    sitemap: `${SITE_ORIGIN}/sitemap.xml`,
+    sitemap: [`${SITE_ORIGIN}/sitemap.xml`, `${SITE_ORIGIN}/sitemap-video.xml`],
     host: SITE_ORIGIN,
   };
 }
