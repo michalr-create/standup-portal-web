@@ -1,8 +1,11 @@
-import { OpenMicRoute, metadata } from "./screen";
+import type { Metadata } from "next";
+import { OpenMicRoute, openMicMetadata } from "./screen";
 
 export const revalidate = 1800;
 
-export { metadata };
+export function generateMetadata(): Promise<Metadata> {
+  return openMicMetadata();
+}
 
 export default function OpenMicPage() {
   return OpenMicRoute({});

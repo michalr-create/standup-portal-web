@@ -1,4 +1,5 @@
 import { unstable_cache } from "next/cache";
+import { cache } from "react";
 import {
   sampleOpenMicCatalog,
   toOpenMicCycle,
@@ -89,13 +90,18 @@ const openMicCatalogCached = unstable_cache(
   { revalidate: SCHEDULE_REVALIDATE_SECONDS, tags: [CATALOG_CACHE_TAG] },
 );
 
-export async function getOpenMicCatalog(now = new Date()): Promise<OpenMicCatalog> {
-  const preview = previewCatalog(now);
-  if (preview) return preview;
-  const bucket = Math.floor(now.getTime() / (SCHEDULE_REVALIDATE_SECONDS * 1000));
+/** `cache` dedupes generateMetadata and the page in the same request, including in-flight reads. */
+const loadCachedOpenMicCatalog = cache(async (bucket: number): Promise<OpenMicCatalog> => {
   try {
     return await openMicCatalogCached(bucket);
   } catch {
     return { ok: false, cycles: [], dates: [] };
   }
+});
+
+export async function getOpenMicCatalog(now = new Date()): Promise<OpenMicCatalog> {
+  const preview = previewCatalog(now);
+  if (preview) return preview;
+  const bucket = Math.floor(now.getTime() / (SCHEDULE_REVALIDATE_SECONDS * 1000));
+  return loadCachedOpenMicCatalog(bucket);
 }
