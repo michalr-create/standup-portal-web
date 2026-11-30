@@ -1,10 +1,24 @@
 import Link from "next/link";
+import UpcomingDatesList from "@/app/components/UpcomingDatesList";
 import { trasyHref } from "@/lib/events";
 import { profileTourLabel } from "@/lib/standuper-profile";
+import { profileUpcomingDates, type UpcomingDate } from "@/lib/upcoming-dates";
 
-export default function ProfileTour({ slug, count }: { slug: string; count: number }) {
+export default function ProfileTour({
+  slug,
+  name,
+  count,
+  dates,
+}: {
+  slug: string;
+  name: string;
+  count: number;
+  dates: readonly UpcomingDate[];
+}) {
   const label = profileTourLabel(count);
   if (!label) return null;
+  const upcoming = profileUpcomingDates(dates, count);
+  const personName = name.trim();
 
   return (
     <div className="mt-6">
@@ -15,6 +29,14 @@ export default function ProfileTour({ slug, count }: { slug: string; count: numb
       >
         {label}
       </Link>
+      {upcoming.length > 0 ? (
+        <UpcomingDatesList
+          className="mt-4"
+          label="Najbliższe terminy"
+          ariaLabel={personName ? `Najbliższe terminy ${personName}` : "Najbliższe terminy"}
+          dates={upcoming}
+        />
+      ) : null}
     </div>
   );
 }

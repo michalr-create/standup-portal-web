@@ -22,7 +22,8 @@ export const FAVORITE_PERSON_SLUG_CAP = 100;
 
 /**
  * Upcoming dates counted for the profile "Trasy (n)" button.
- * One comedian's rows, merged into shows. The list itself lives on /trasy.
+ * One comedian's rows, merged into shows. The profile also shows the
+ * soonest three of those shows; the full list stays on /trasy.
  */
 export const PROFILE_TOUR_COUNT_CAP = 200;
 
@@ -1029,6 +1030,22 @@ export function formatEventWhen(iso: string): string {
     hour: "2-digit",
     minute: "2-digit",
   }).format(new Date(iso));
+}
+
+/**
+ * Date half of the tour-card line (`formatEventWhen`): short weekday, day,
+ * and month in pl-PL, Europe/Warsaw. No clock, and no dziś/jutro — those
+ * words go stale on a cached page.
+ */
+export function formatEventCardDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("pl-PL", {
+    timeZone: WARSAW,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  }).format(date);
 }
 
 export function formatEventDate(iso: string): string {

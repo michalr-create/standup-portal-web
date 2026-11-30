@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getAllPeople, getPersonBySlug, getItemsByPersonSlug, getDefaultShowsForPerson, countUpcomingEventsForPerson, getPersonYouTubeUrls } from "@/lib/data";
+import { getAllPeople, getPersonBySlug, getItemsByPersonSlug, getDefaultShowsForPerson, countUpcomingEventsForPerson, getPersonYouTubeUrls, listUpcomingDatesForPerson } from "@/lib/data";
 import { contentMetadata, withSeoCopyOverride } from "@/lib/seo";
 import JsonLd from "@/app/components/JsonLd";
 import { personPageGraph } from "@/lib/jsonld";
@@ -15,6 +15,7 @@ import { portraitJsonLd, profileSameAs, resolvePersonPortrait } from "@/lib/pers
 import { personAliasTarget } from "@/lib/slug-alias-lookup";
 import { slugRedirectPath } from "@/lib/slug-redirect";
 import { isStanduperka } from "@/lib/standuperki";
+import { upcomingDateFromTourEvent } from "@/lib/upcoming-dates";
 import ProfilePortrait, { ProfilePortraitCredit } from "./ProfilePortrait";
 import ProfileTour from "./ProfileTour";
 import ProfileVisit from "./ProfileVisit";
@@ -78,11 +79,12 @@ export default async function StanduperPage({ params }: Props) {
     notFound();
   }
 
-  const [items, defaultShows, tourCount, youtubeUrls] = await Promise.all([
+  const [items, defaultShows, tourCount, youtubeUrls, tourDates] = await Promise.all([
     itemsPromise,
     getDefaultShowsForPerson(person.id),
     countUpcomingEventsForPerson(person.id, now),
     getPersonYouTubeUrls(person.id),
+    listUpcomingDatesForPerson(person.id, now),
   ]);
 
   const blocks = buildProfileBlocks(items, defaultShows, {
@@ -119,7 +121,12 @@ export default async function StanduperPage({ params }: Props) {
           {person.bio}
         </p>
       )}
-      <ProfileTour slug={person.slug} count={tourCount} />
+      <ProfileTour
+        slug={person.slug}
+        name={personName}
+        count={tourCount}
+        dates={tourDates.map(upcomingDateFromTourEvent)}
+      />
       {isStanduperka(person.slug) ? (
         <p className="mt-3 text-sm" style={{ color: "var(--paper-dim)" }}>
           <a href="/standuperki" className={`underline decoration-[var(--line-2)] underline-offset-4 hover:text-white ${focusRing}`}>
