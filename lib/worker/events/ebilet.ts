@@ -1,6 +1,7 @@
-import type { ParsedShow } from "./kupbilecik.ts";
+import { absoluteImageUrl, collectImageUrls, htmlMetaContent, type ParsedShow } from "./kupbilecik.ts";
 import { iterLdNodes, isEventNode, locationParts, offerPriceStatus, parseDatetime, performerNames, warsawParts } from "./parsing.ts";
 import type { PeopleMatcher } from "./people-match.ts";
+import { posterForStorage } from "./posters.ts";
 
 export const EBILET_CATEGORY_URL = "https://www.ebilet.pl/widowiska/stand-up";
 
@@ -23,6 +24,16 @@ export function artistUrls(html: string): string[] {
 
 function slugOf(url: string): string {
   return url.split("?")[0]?.replace(/\/+$/, "").split("/").pop() ?? "";
+}
+
+/** Per-date JSON-LD `image` first, then the artist page og:image (same poster for the programme). */
+export function ebiletPosterUrl(html: string, pageUrl: string, node: Record<string, unknown>): string | null {
+  const candidates = [...collectImageUrls(node.image), htmlMetaContent(html, "og:image")];
+  for (const raw of candidates) {
+    const stored = posterForStorage(absoluteImageUrl(raw, pageUrl));
+    if (stored) return stored;
+  }
+  return null;
 }
 
 export function parseArtistPage(html: string, pageUrl: string, matcher: PeopleMatcher): ParsedShow[] {
@@ -56,6 +67,7 @@ export function parseArtistPage(html: string, pageUrl: string, matcher: PeopleMa
       personIds: matched.personIds,
       reason: matched.reason,
       namesBlob: title,
+      imageUrl: ebiletPosterUrl(html, pageUrl, node),
     });
   }
   return shows;

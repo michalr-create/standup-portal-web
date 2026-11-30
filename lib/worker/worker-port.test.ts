@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { planDuplicateMerges } from "./events/dedupe.ts";
-import { artistUrls, parseArtistPage } from "./events/ebilet.ts";
-import { hitToShow } from "./events/going.ts";
-import { canonicalPosterUrl, extractListingPosters, parseEventHtml, parseListingEvents } from "./events/kupbilecik.ts";
+import { artistUrls, ebiletPosterUrl, parseArtistPage } from "./events/ebilet.ts";
+import { goingPosterUrl, goingSearchBody, hitToShow } from "./events/going.ts";
+import { canonicalPosterUrl, extractListingPosters, extractPosterUrl, parseEventHtml, parseListingEvents } from "./events/kupbilecik.ts";
+import { posterForStorage } from "./events/posters.ts";
 import { assignOpenMic, isOpenMic, mapTicketStatus, phraseMatch } from "./events/open-mic-cycles.ts";
 import { PeopleMatcher } from "./events/people-match.ts";
 import { warsawParts } from "./events/parsing.ts";
@@ -333,6 +334,63 @@ test("Going hits use slug, Warsaw local time, and a numeric rundate id when one 
   assert.equal(show?.portalId.startsWith("kacper-rucinski-poznan:"), true);
   assert.deepEqual(show?.personIds, [4]);
   assert.equal(show?.imageUrl, undefined);
+  assert.equal(show?.venueAddress, null);
+});
+
+test("Going thumbnails become a Cloudinary poster and placeholders are ignored", () => {
+  const path = "rundate/Szuster Sp z oo/paczes-x-lotek-tour-2/lublin-styczen-2027/paczes_lotek2_810x700_anbapu";
+  const poster = "https://res.cloudinary.com/dr89d8ldb/image/upload/rundate/Szuster%20Sp%20z%20oo/paczes-x-lotek-tour-2/lublin-styczen-2027/paczes_lotek2_810x700_anbapu";
+  assert.equal(goingPosterUrl(path), poster);
+  assert.equal(goingPosterUrl(""), null);
+  assert.equal(goingPosterUrl("   "), null);
+  assert.equal(goingPosterUrl("http://res.cloudinary.com/dr89d8ldb/image/upload/a.jpg"), null);
+  assert.equal(goingPosterUrl("https://parska.pl/og-default.png"), null);
+  assert.equal(posterForStorage(poster), poster);
+  assert.equal(posterForStorage("http://assets.kupbilecik.pl/img/a.jpg"), null);
+  assert.equal(posterForStorage("https://www.kupbilecik.pl/images/og-image.jpg"), null);
+  assert.ok(goingSearchBody("tags_slugs:stand-up", 0).attributesToRetrieve.includes("thumbnail"));
+  const matcher = new PeopleMatcher({ "rafal paczes": 4 });
+  const show = hitToShow({
+    slug: "paczes-x-lotek-tour-2",
+    name_pl: "Pacześ x Lotek Tour 2 - Lublin",
+    start_date: "2027-01-04T18:00:00Z",
+    artists_names: ["Rafał Pacześ"],
+    sale_enabled: true,
+    price: 119,
+    caption: "Hala Globus, Lublin",
+    place_name: "Hala Globus",
+    rundate_slug: "lublin-styczen-2027",
+    id: 2410102,
+    thumbnail: path,
+  }, matcher);
+  assert.equal(show?.imageUrl, poster);
+  assert.equal(show?.venueAddress, null);
+  assert.equal(show?.city, "Lublin");
+});
+
+test("eBilet uses the JSON-LD image and falls back to og:image", () => {
+  const pageUrl = "https://www.ebilet.pl/widowiska/stand-up/mariusz-kalamaga";
+  const jsonImage = "https://www.ebilet.pl/media/cms/media/5j2n42an/ka_amaga_656x369.webp";
+  const ogImage = "https://www.ebilet.pl/media/cms/media/wnngzjs2/ka_amaga_1080x1080.webp";
+  const page = `<meta property="og:image" content="${ogImage}"><script type="application/ld+json">{"@type":"Event","name":"Mariusz Kałamaga","startDate":"2026-12-19T19:00:00+01:00","url":"${pageUrl}","image":["${jsonImage}","https://www.ebilet.pl/media/other.webp"],"location":{"name":"Arka","address":{"addressLocality":"Kraków","streetAddress":"Zenona Klemensiewicza 3"}},"performer":{"name":"Mariusz Kałamaga"}}</script>`;
+  const matcher = new PeopleMatcher({ "mariusz kalamaga": 3 });
+  const shows = parseArtistPage(page, pageUrl, matcher);
+  assert.equal(shows[0]?.imageUrl, jsonImage);
+  const fallback = `<meta property="og:image" content="${ogImage}"><script type="application/ld+json">{"@type":"Event","name":"Mariusz Kałamaga","startDate":"2026-12-21T18:00:00+01:00","url":"${pageUrl}","location":{"name":"Dom Kultury","address":{"addressLocality":"Sulęcin"}},"performer":{"name":"Mariusz Kałamaga"}}</script>`;
+  assert.equal(parseArtistPage(fallback, pageUrl, matcher)[0]?.imageUrl, ogImage);
+  const placeholder = `<meta property="og:image" content="https://www.ebilet.pl/og-default.png"><script type="application/ld+json">{"@type":"Event","name":"Mariusz Kałamaga","startDate":"2026-12-21T18:00:00+01:00","url":"${pageUrl}","image":"https://www.ebilet.pl/images/placeholder.png","location":{"name":"Dom Kultury","address":{"addressLocality":"Sulęcin"}}}</script>`;
+  assert.equal(ebiletPosterUrl(placeholder, pageUrl, { image: "https://www.ebilet.pl/images/placeholder.png" }), null);
+});
+
+test("Kupbilecik detail HTML keeps the https poster and skips a placeholder og:image", () => {
+  const pageUrl = "https://www.kupbilecik.pl/pl/event/224663/choszczno/igor-kwiatkowski";
+  const jpg = "https://assets.kupbilecik.pl/img/baza/7000/6782_600x400.jpg?1788767378";
+  const html = `<meta property="og:image" content="https&#x3A;&#x2F;&#x2F;assets.kupbilecik.pl&#x2F;img&#x2F;baza&#x2F;7000&#x2F;6782_600x400.jpg&#x3F;1788767378"><script type="application/ld+json">{"@type":"ComedyEvent","name":"Igor Kwiatkowski","startDate":"2027-01-23T19:00:00+01:00","url":"${pageUrl}","image":"https://assets.kupbilecik.pl/img/baza/7000/6782.webp?1788767378","location":{"name":"Choszczeński Dom Kultury","address":{"addressLocality":"Choszczno"}}}</script>`;
+  const show = parseEventHtml(html, pageUrl, new PeopleMatcher({}));
+  assert.equal(show?.imageUrl, jpg);
+  const placeholder = `<meta property="og:image" content="https://www.kupbilecik.pl/og-default.png"><script type="application/ld+json">{"@type":"ComedyEvent","name":"Igor Kwiatkowski","startDate":"2027-01-23T19:00:00+01:00","url":"${pageUrl}","image":"https://assets.kupbilecik.pl/img/baza/7000/6782_600x400.jpg","location":{"name":"Sala","address":{"addressLocality":"Choszczno"}}}</script>`;
+  assert.equal(extractPosterUrl(placeholder, pageUrl), null);
+  assert.equal(parseEventHtml(placeholder, pageUrl, new PeopleMatcher({}))?.imageUrl, "https://assets.kupbilecik.pl/img/baza/7000/6782_600x400.jpg");
 });
 
 test("detail HTML reads og:image and cast-split rows collapse to the bare id", () => {

@@ -1,5 +1,6 @@
 import { isEventNode, iterLdNodes, locationParts, offerPriceStatus, parseDatetime, performerNames, pickPageEvent } from "./parsing.ts";
 import type { PeopleMatcher } from "./people-match.ts";
+import { isEventPosterUrl } from "./posters.ts";
 import { norm } from "./text-norm.ts";
 
 export const SEARCH_QUERIES = ["stand-up", "improwizacja", "impro"] as const;
@@ -107,9 +108,13 @@ function metaContent(html: string, keys: Set<string>): string | null {
   return null;
 }
 
-function imageValues(value: unknown): string[] {
+export function htmlMetaContent(html: string, key: string): string | null {
+  return metaContent(html, new Set([key.toLowerCase()]));
+}
+
+export function collectImageUrls(value: unknown): string[] {
   if (typeof value === "string") return value.trim() ? [value.trim()] : [];
-  if (Array.isArray(value)) return value.flatMap(imageValues);
+  if (Array.isArray(value)) return value.flatMap(collectImageUrls);
   if (value && typeof value === "object") {
     const node = value as Record<string, unknown>;
     for (const key of ["url", "contentUrl"]) {
@@ -121,7 +126,7 @@ function imageValues(value: unknown): string[] {
 
 function nodeImage(node: Record<string, unknown> | null | undefined): string | null {
   if (!node) return null;
-  const values = imageValues(node.image);
+  const values = collectImageUrls(node.image);
   if (!values.length) return null;
   return values.find((value) => value.includes("_600x400")) ?? values[0] ?? null;
 }
@@ -167,10 +172,10 @@ export function fillPostersByShow(posters: Record<string, string>, urls: Record<
 }
 
 export function extractPosterUrl(html: string, pageUrl: string, node?: Record<string, unknown> | null): string | null {
-  const candidates = [metaContent(html, new Set(["og:image"])), metaContent(html, new Set(["twitter:image"])), nodeImage(node)];
+  const candidates = [htmlMetaContent(html, "og:image"), htmlMetaContent(html, "twitter:image"), nodeImage(node)];
   for (const raw of candidates) {
     const absolute = absoluteImageUrl(raw, pageUrl);
-    if (absolute) return absolute;
+    if (isEventPosterUrl(absolute)) return absolute;
   }
   return null;
 }
