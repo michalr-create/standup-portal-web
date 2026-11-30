@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import JsonLd from "@/app/components/JsonLd";
+import UpcomingDatesList from "@/app/components/UpcomingDatesList";
 import EventPlanActions from "@/app/trasy/EventPlanActions";
 import EventPlansProvider from "@/app/trasy/EventPlansProvider";
 import { cityLandingByName } from "@/lib/city-landings";
-import { getPublicEventById, getSitemapEventIds } from "@/lib/data";
+import { getPublicEventById, getSitemapEventIds, listUpcomingDatesForPersonSlugs } from "@/lib/data";
 import {
   eventCrumbLabel,
   eventHeading,
@@ -16,6 +17,7 @@ import {
   formatEventWhen,
   formatPrice,
   formatRelativeWhen,
+  occurrenceKey,
   providerLabel,
   standuperProfileHref,
   statusLabel,
@@ -26,6 +28,13 @@ import {
   type TourEvent,
   type TourPerson,
 } from "@/lib/events";
+import {
+  nearestTermText,
+  nearestUpcomingDate,
+  selectUpcomingDateGroups,
+  upcomingDateFromTourEvent,
+  type UpcomingDate,
+} from "@/lib/upcoming-dates";
 import { eventPageGraph } from "@/lib/jsonld";
 import { absoluteUrl, contentMetadata } from "@/lib/seo";
 import { paidExternalUrl } from "@/lib/youtube";
@@ -141,6 +150,19 @@ export default async function WystepPage({ params }: Props) {
   const { primary, secondary } = visibleTicketLinks(event.links, paidExternalUrl);
   const landing = cityLandingByName(event.city);
   const profileLinks = roster.filter((person) => standuperProfileHref(person.slug) && person.name.trim());
+  const datesBySlug: Record<string, UpcomingDate[]> = {};
+  if (profileLinks.length > 0) {
+    const fetched = await listUpcomingDatesForPersonSlugs(
+      profileLinks.map((person) => person.slug),
+      now,
+    );
+    for (const person of profileLinks) {
+      datesBySlug[person.slug.trim()] = (fetched.get(person.slug.trim()) ?? []).map(upcomingDateFromTourEvent);
+    }
+  }
+  const viewed = { excludeId: event.id, excludeOccurrenceKey: occurrenceKey(event) };
+  const dateGroups = selectUpcomingDateGroups(profileLinks, datesBySlug, viewed);
+  const nearest = past ? nearestUpcomingDate(profileLinks, datesBySlug, viewed) : null;
 
   return (
     <>
@@ -283,7 +305,22 @@ export default async function WystepPage({ params }: Props) {
 
               <div className="relative mt-5 flex flex-col items-start gap-3 focus-within:z-20">
                 {past ? (
-                  <p className="m-0 text-lg font-black">Występ już się odbył</p>
+                  <div>
+                    <p className="m-0 text-lg font-black">Ten występ już się odbył.</p>
+                    {nearest ? (
+                      <a
+                        href={wystepHref(nearest.id)}
+                        className={`mt-1 inline-block py-1 text-sm font-bold underline-offset-4 hover:underline ${focusRing}`}
+                        style={{ color: "var(--coral)" }}
+                      >
+                        {nearestTermText(nearest)}
+                      </a>
+                    ) : (
+                      <p className="m-0 mt-1 text-sm" style={{ color: "var(--paper-dim)" }}>
+                        Brak zapowiedzianych terminów.
+                      </p>
+                    )}
+                  </div>
                 ) : primary ? (
                   <TicketOutboundLink
                     href={primary.href}
@@ -346,7 +383,19 @@ export default async function WystepPage({ params }: Props) {
               </div>
 
               {profileLinks.length > 0 && (
-                <div className="mt-6 flex flex-col items-start gap-1">
+                <div className="mt-6 flex w-full flex-col items-start gap-1">
+                  {dateGroups.length > 0 && (
+                    <div className="mb-2 flex w-full flex-col gap-4">
+                      {dateGroups.map((group) => (
+                        <UpcomingDatesList
+                          key={group.person.slug}
+                          label={`Kolejne terminy: ${group.person.name}`}
+                          ariaLabel={`Najbliższe terminy ${group.person.name}`}
+                          dates={group.dates}
+                        />
+                      ))}
+                    </div>
+                  )}
                   {profileLinks.map((person) => (
                     <Link
                       key={person.slug}

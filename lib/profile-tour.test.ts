@@ -36,12 +36,21 @@ test("standuper profile links to filtered trasy and scrolls one row per category
   const section = readFileSync(new URL("../app/standuper/[slug]/ProfileTour.tsx", import.meta.url), "utf8");
 
   assert.match(page, /countUpcomingEventsForPerson\(person\.id, now\)/);
-  assert.match(page, /<ProfileTour slug=\{person\.slug\} count=\{tourCount\} \/>/);
+  // 23.11 the profile was only the Trasy button. SEO-27 (UX note 30.11, point 1)
+  // adds the compact date list under that button; this task is the acceptance.
+  const tourAt = page.indexOf("<ProfileTour");
+  const tourEnd = page.indexOf("/>", tourAt);
+  const tour = page.slice(tourAt, tourEnd);
+  assert.match(tour, /slug=\{person\.slug\}/);
+  assert.match(tour, /name=\{personName\}/);
+  assert.match(tour, /count=\{tourCount\}/);
+  assert.match(tour, /dates=\{tourDates\.map\(upcomingDateFromTourEvent\)\}/);
+  assert.match(page, /listUpcomingDatesForPerson\(person\.id, now\)/);
   assert.match(page, /personPageGraph/);
   assert.doesNotMatch(page, /eventPageGraph|eventNode/);
-  const tourAt = page.indexOf("<ProfileTour");
   const rowsAt = page.indexOf("blocks.map");
-  assert.ok(tourAt > 0 && rowsAt > tourAt);
+  const standuperkiAt = page.indexOf("Zobacz też inne standuperki");
+  assert.ok(tourAt > 0 && standuperkiAt > tourAt && rowsAt > tourAt);
   assert.match(page, /profileCountLabel\(videoCount, formatCount\)/);
   assert.match(page, /profileVideoCount\(blocks\)/);
   assert.match(page, /buildProfileBlocks\(/);
@@ -62,5 +71,10 @@ test("standuper profile links to filtered trasy and scrolls one row per category
   assert.match(section, /if \(!label\) return null/);
   assert.match(section, /trasyHref\(\{ osoba: slug \}\)/);
   assert.match(section, /\{label\}/);
-  assert.doesNotMatch(section, /formatEventWhen|Bilety|TourRow|events\.map|Wszystkie terminy|wystep/);
+  const buttonAt = section.indexOf("<Link");
+  const listAt = section.indexOf("<UpcomingDatesList");
+  assert.ok(buttonAt > 0 && listAt > buttonAt);
+  assert.match(section, /profileUpcomingDates\(dates, count\)/);
+  assert.match(section, /label="Najbliższe terminy"/);
+  assert.doesNotMatch(section, /formatEventWhen|formatRelativeWhen|Bilety|bilety|TourRow|events\.map|Wszystkie terminy/);
 });

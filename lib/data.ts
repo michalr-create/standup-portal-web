@@ -52,6 +52,7 @@ import { collapseBy } from "@/lib/program-parts";
 import { normalizeHomeCity } from "@/lib/home-city";
 import { EXCLUDED_SPECIAL_ITEM_ID, isPublicContentSlug } from "@/lib/slugify";
 import { paidExternalUrl } from "@/lib/youtube";
+import { UPCOMING_DATES_FETCH_LIMIT } from "@/lib/upcoming-dates";
 
 export type Item = {
   id: number;
@@ -2654,6 +2655,75 @@ export async function countUpcomingEventsForPerson(
     console.error("Błąd liczenia trasy profilu:", error);
     return 0;
   }
+}
+
+function upcomingDateFetchLimit(limit: number): number {
+  if (!Number.isFinite(limit)) return UPCOMING_DATES_FETCH_LIMIT;
+  return Math.min(50, Math.max(1, Math.floor(limit)));
+}
+
+// Najbliższe terminy jednej osoby do krótkiej listy (profil i strona występu).
+// To samo dopasowanie co licznik „Trasy (n)”: person_id albo event_people,
+// potem scalenie wspólnego wieczoru. Odwołane odpadają w zapytaniu.
+async function listUpcomingDatesForMatch(
+  now: Date,
+  limit: number,
+  match: { personId: number } | { slugs: readonly string[] },
+): Promise<TourEvent[]> {
+  const rows = await listedRowsForPersonMatch(now, upcomingDateFetchLimit(limit), match);
+  if (!rows) {
+    console.error("Błąd pobierania terminów");
+    return [];
+  }
+  return mergeTourEvents(rowsToTourEvents(rows));
+}
+
+export async function listUpcomingDatesForPerson(
+  personId: number,
+  now = new Date(),
+  limit = UPCOMING_DATES_FETCH_LIMIT,
+): Promise<TourEvent[]> {
+  if (!Number.isInteger(personId) || personId <= 0) return [];
+  try {
+    return await listUpcomingDatesForMatch(now, limit, { personId });
+  } catch (error) {
+    console.error("Błąd pobierania terminów profilu:", error);
+    return [];
+  }
+}
+
+export async function listUpcomingDatesForPersonSlug(
+  slug: string,
+  now = new Date(),
+  limit = UPCOMING_DATES_FETCH_LIMIT,
+): Promise<TourEvent[]> {
+  const trimmed = slug.trim();
+  if (!trimmed) return [];
+  try {
+    return await listUpcomingDatesForMatch(now, limit, { slugs: [trimmed] });
+  } catch (error) {
+    console.error("Błąd pobierania terminów występu:", error);
+    return [];
+  }
+}
+
+export async function listUpcomingDatesForPersonSlugs(
+  slugs: readonly string[],
+  now = new Date(),
+  limit = UPCOMING_DATES_FETCH_LIMIT,
+): Promise<ReadonlyMap<string, TourEvent[]>> {
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const slug of slugs) {
+    const trimmed = slug.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    unique.push(trimmed);
+  }
+  const pairs = await Promise.all(
+    unique.map(async (slug) => [slug, await listUpcomingDatesForPersonSlug(slug, now, limit)] as const),
+  );
+  return new Map(pairs);
 }
 
 export type SpecialPageRecord = {
