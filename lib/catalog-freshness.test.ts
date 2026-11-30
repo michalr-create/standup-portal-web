@@ -49,6 +49,7 @@ test("the catalog cron is authorized like the avatar cron and skips work when no
   assert.match(invalidate, /revalidateTag\(CATALOG_CACHE_TAG\)/);
   assert.match(invalidate, /revalidatePath\("\/", "layout"\)/);
   assert.match(invalidate, /revalidatePath\("\/sitemap\.xml"\)/);
+  assert.match(invalidate, /revalidatePath\("\/sitemap-video\.xml"\)/);
   assert.match(cron, /\/api\/cron\/youtube-avatars/);
   assert.match(cron, /0 4 1,15 \* \*/);
   assert.match(cron, /\/api\/cron\/revalidate-catalog/);

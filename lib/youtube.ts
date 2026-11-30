@@ -95,3 +95,11 @@ export function getYouTubeId(url: string): string | null {
   }
   return null;
 }
+
+/**
+ * YouTube's embed player, with no query string.
+ * Shared by VideoObject.embedUrl, og:video, and the video sitemap player_loc.
+ */
+export function youtubePlayerUrl(videoId: string): string {
+  return `https://www.youtube.com/embed/${videoId}`;
+}

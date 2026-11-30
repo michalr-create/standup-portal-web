@@ -161,6 +161,7 @@ export async function syncSpecialSlug(
   revalidatePath("/specjale/2026");
   revalidatePath("/specjale/najlepsze");
   revalidatePath("/sitemap.xml");
+  revalidatePath("/sitemap-video.xml");
   revalidatePath("/");
   return { ok: true };
 }

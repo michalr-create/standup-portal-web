@@ -2,6 +2,7 @@ import { cityLandingByName } from "./city-landings.ts";
 import { eventSchemaDescription, eventSchemaName } from "./event-seo.ts";
 import { absoluteUrl, SITE_NAME, SITE_ORIGIN } from "./seo.ts";
 import { PUBLIC_SLUG } from "./slugify.ts";
+import { youtubePlayerUrl } from "./youtube.ts";
 
 export const SCHEMA_CONTEXT = "https://schema.org";
 export const SCHEMA_LANGUAGE = "pl-PL";
@@ -73,6 +74,8 @@ function personNodes(people: readonly { name: string; slug: string }[]): JsonLdN
 /**
  * VideoObject only for a free YouTube special with a video id.
  * Paid pages and rows without a video id get no video node and no fake embedUrl.
+ * contentUrl stays off: a YouTube watch page is not the video file, and we do not
+ * invent a temporary file URL.
  */
 export function specialVideoObject(input: SpecialVideoInput): JsonLdNode | null {
   if (input.isPaid || !input.videoId) return null;
@@ -82,8 +85,7 @@ export function specialVideoObject(input: SpecialVideoInput): JsonLdNode | null 
     "@type": "VideoObject",
     name: input.name,
     description,
-    embedUrl: `https://www.youtube.com/embed/${input.videoId}`,
-    contentUrl: `https://www.youtube.com/watch?v=${input.videoId}`,
+    embedUrl: youtubePlayerUrl(input.videoId),
     url: input.pageUrl,
     inLanguage: SCHEMA_LANGUAGE,
   };

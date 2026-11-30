@@ -245,6 +245,7 @@ export function assembleContentPaths(refs: RevalidateRefs, resolved: ResolvedSlu
     paths.add("/specjale/2026");
     paths.add("/specjale/najlepsze");
     paths.add("/sitemap.xml");
+    paths.add("/sitemap-video.xml");
   }
   paths.add("/ulubione");
   paths.add("/ulubione/tresci");

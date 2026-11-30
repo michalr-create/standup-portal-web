@@ -58,7 +58,8 @@ test("a free YouTube special emits VideoObject and BreadcrumbList", () => {
   assert.equal(video.uploadDate, "2020-05-01T12:00:00.000Z");
   assert.equal(video.duration, "PT47M37S");
   assert.equal(video.embedUrl, "https://www.youtube.com/embed/abcdefghijk");
-  assert.equal(video.contentUrl, "https://www.youtube.com/watch?v=abcdefghijk");
+  assert.equal("contentUrl" in video, false);
+  assert.equal(JSON.stringify(video).includes("youtube.com/watch"), false);
   assert.equal(video.url, pageUrl);
   assert.equal(video.inLanguage, "pl-PL");
   const author = video.author as { name: string; url: string }[];

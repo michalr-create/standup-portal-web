@@ -2984,6 +2984,80 @@ export async function getAllSpecialSlugs(): Promise<SpecialSlugRow[]> {
   return allSpecialSlugsCached();
 }
 
+export type VideoSitemapSpecial = {
+  slug: string;
+  title: string;
+  description: string | null;
+  url: string;
+  thumbnailUrl: string | null;
+  publishedAt: string | null;
+  durationSeconds: number | null;
+  isPaid: boolean;
+  people: { name: string; slug: string }[];
+};
+
+/**
+ * Approved, unmerged specials with a public slug. Paid and non-YouTube rows
+ * stay in the result; the sitemap builder drops them. The inner alias filters
+ * to the special tag without hiding the person tags on the same row.
+ */
+async function loadVideoSitemapSpecials(): Promise<VideoSitemapSpecial[]> {
+  const tagId = await specialTopicTagId();
+  if (tagId == null) return [];
+  const pageSize = 500;
+  const rows: VideoSitemapSpecial[] = [];
+  const seen = new Set<string>();
+  for (let from = 0; from < 8000; from += pageSize) {
+    const { data, error } = await supabase
+      .from("content_items")
+      .select(
+        "id, slug, title, description, url, thumbnail_url, published_at, duration_seconds, is_paid, special_tag:content_tags!inner(tag_id), content_tags(tags(name, slug, tag_type, people(name, slug)))",
+      )
+      .eq("special_tag.tag_id", tagId)
+      .eq("status", "approved")
+      .is("merged_into_id", null)
+      .not("slug", "is", null)
+      .neq("id", EXCLUDED_SPECIAL_ITEM_ID)
+      .order("id", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error || !data) {
+      if (error) console.error("Blad specjali do sitemapy wideo:", error.message);
+      break;
+    }
+    for (const row of data) {
+      if (row.id === EXCLUDED_SPECIAL_ITEM_ID) continue;
+      const slug = publicContentSlug(row.slug);
+      if (!slug || seen.has(slug)) continue;
+      if (typeof row.title !== "string" || typeof row.url !== "string") continue;
+      seen.add(slug);
+      const parsed = readSpecialTags(row.content_tags);
+      if (!parsed.hasSpecial) continue;
+      rows.push({
+        slug,
+        title: row.title,
+        description: typeof row.description === "string" ? row.description : null,
+        url: row.url,
+        thumbnailUrl: typeof row.thumbnail_url === "string" ? row.thumbnail_url : null,
+        publishedAt: typeof row.published_at === "string" ? row.published_at : null,
+        durationSeconds: typeof row.duration_seconds === "number" ? row.duration_seconds : null,
+        isPaid: row.is_paid === true,
+        people: parsed.people,
+      });
+    }
+    if (data.length < pageSize) break;
+  }
+  return rows;
+}
+
+const videoSitemapSpecialsCached = unstable_cache(loadVideoSitemapSpecials, ["video-sitemap-specials-v1"], {
+  revalidate: PUBLIC_REVALIDATE_SECONDS,
+  tags: [CATALOG_CACHE_TAG],
+});
+
+export async function getVideoSitemapSpecials(): Promise<VideoSitemapSpecial[]> {
+  return videoSitemapSpecialsCached();
+}
+
 async function idsForTag(tagId: number): Promise<number[]> {
   const { data, error } = await supabase.from("content_tags").select("content_item_id").eq("tag_id", tagId);
   if (error || !data) return [];

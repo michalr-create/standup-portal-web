@@ -18,6 +18,7 @@ import {
   specialDocumentTitle,
   specialFallbackDescription,
   specialPath,
+  specialSchemaDescription,
 } from "@/lib/seo";
 import { externalHostLabel, getYouTubeId, paidExternalUrl } from "@/lib/youtube";
 
@@ -66,6 +67,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     pathname,
     openGraphType: special.is_paid || !videoId ? "website" : "video.other",
     image: special.thumbnail_url,
+    videoId,
   });
 }
 
@@ -80,8 +82,6 @@ export default async function SpecialPage({ params }: Props) {
   const videoId = special.is_paid ? null : getYouTubeId(special.url);
   const shopUrl = special.is_paid ? paidExternalUrl(special.url) : null;
   const shopHost = shopUrl ? externalHostLabel(shopUrl) : null;
-  const fallback = specialFallbackDescription(special.people, special.is_paid);
-  const jsonLdDescription = special.description?.trim() ? special.description.trim() : fallback;
   const pageUrl = absoluteUrl(pathname);
   const description = special.description?.trim() ?? "";
   const published = formatPublished(special.published_at);
@@ -97,7 +97,7 @@ export default async function SpecialPage({ params }: Props) {
       <JsonLd
         data={specialPageGraph({
           name: title,
-          description: jsonLdDescription,
+          description: specialSchemaDescription(special.description, special.people, special.is_paid),
           thumbnailUrl: special.thumbnail_url,
           publishedAt: special.published_at,
           durationSeconds: special.duration_seconds,

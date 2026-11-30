@@ -18,4 +18,5 @@ export function invalidatePublicCatalog() {
   revalidatePath("/", "layout");
   revalidatePath("/", "page");
   revalidatePath("/sitemap.xml");
+  revalidatePath("/sitemap-video.xml");
 }
