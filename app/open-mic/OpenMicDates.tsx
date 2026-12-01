@@ -1,6 +1,26 @@
+import Link from "next/link";
+import { cityLandingPath } from "@/lib/city-landings";
 import { formatEventWhen, formatRelativeWhen, terminLabel } from "@/lib/events";
 import type { OpenMicCycle, OpenMicDate } from "@/lib/open-mics";
 import { ExternalAnchor, focusRing } from "./ui";
+
+function DatePlace({ city, venue }: { city: string | null; venue: string | null }) {
+  const href = city ? cityLandingPath(city) : null;
+  if (href && city) {
+    return (
+      <p className="m-0 mt-1 text-sm" style={{ color: "var(--paper-dim)" }}>
+        <Link href={href} className={`rounded-sm hover:text-white ${focusRing}`}>{city}</Link>{venue ? ` · ${venue}` : null}
+      </p>
+    );
+  }
+  const place = [city, venue].filter(Boolean).join(" · ");
+  if (!place) return null;
+  return (
+    <p className="m-0 mt-1 text-sm" style={{ color: "var(--paper-dim)" }}>
+      {place}
+    </p>
+  );
+}
 
 export default function OpenMicDates({
   dates,
@@ -40,7 +60,6 @@ export default function OpenMicDates({
           {dates.map((date) => {
             const cycle = date.open_mic_id == null ? undefined : byId.get(date.open_mic_id);
             const title = date.title || cycle?.name || "Open mic";
-            const place = [date.city, date.venue].filter(Boolean).join(" · ");
             const relative = formatRelativeWhen(date.starts_at, now);
             return (
               <article
@@ -56,11 +75,7 @@ export default function OpenMicDates({
                   <h3 className="m-0 mt-1 font-black leading-tight" style={{ fontSize: "18px", letterSpacing: "-.02em" }}>
                     {title}
                   </h3>
-                  {place && (
-                    <p className="m-0 mt-1 text-sm" style={{ color: "var(--paper-dim)" }}>
-                      {place}
-                    </p>
-                  )}
+                  <DatePlace city={date.city} venue={date.venue} />
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
                   {date.status === "sold_out" && (
