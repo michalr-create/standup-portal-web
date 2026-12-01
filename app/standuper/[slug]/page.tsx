@@ -96,7 +96,9 @@ export default async function StanduperPage({ params }: Props) {
   const formatCount = defaultShows.length;
   const portrait = resolvePersonPortrait(person);
   const personName = person.name.trim();
-  const headerBody = (
+  // Identity stays beside the portrait. Bio, tours, and the standuperki link
+  // always use the full content column, same as a profile with no photo.
+  const headerIdentity = (
     <>
       <div className="mono text-xs uppercase mb-3" style={{ color: "var(--paper-mute)", letterSpacing: ".16em" }}>
         {person.role || "Standuper"}
@@ -116,6 +118,10 @@ export default async function StanduperPage({ params }: Props) {
           {profileCountLabel(videoCount, formatCount)}
         </span>
       </div>
+    </>
+  );
+  const headerDetails = (
+    <>
       {person.bio && (
         <p className="max-w-2xl" style={{ color: "var(--paper-dim)", fontSize: "17px", lineHeight: "1.55" }}>
           {person.bio}
@@ -172,9 +178,12 @@ export default async function StanduperPage({ params }: Props) {
             {portrait ? (
               <div className="flex items-start gap-4">
                 <ProfilePortrait name={person.name} portrait={portrait} />
-                <div className="min-w-0 flex-1">{headerBody}</div>
+                <div className="min-w-0 flex-1">{headerIdentity}</div>
               </div>
-            ) : headerBody}
+            ) : (
+              headerIdentity
+            )}
+            {headerDetails}
             {portrait ? <ProfilePortraitCredit portrait={portrait} /> : null}
           </header>
 
