@@ -109,14 +109,37 @@ export function fixBrokenDiacritics(text: string): string {
 const TRAILING_CLIP_PUNCT = /[\s,;:.!?…—–-]+$/u;
 
 /**
+ * Cut `text` so the result is at most `max` characters.
+ * Uses the last space that still leaves room for `…`, then drops a trailing
+ * comma, dash, or other punctuation. Words stay whole, including hyphenated
+ * ones such as `40-latka`. Returns null when no such space exists: the caller
+ * slices a token that has no boundary, or keeps finished sentences instead.
+ */
+function clipOnWordBoundary(text: string, max: number): string | null {
+  const ellipsis = "…";
+  const budget = max - ellipsis.length;
+  let boundary = -1;
+  for (let index = Math.min(budget, text.length - 1); index >= 0; index -= 1) {
+    if (/\s/.test(text[index] ?? "")) {
+      boundary = index;
+      break;
+    }
+  }
+  if (boundary <= 0) return null;
+  const head = text.slice(0, boundary).replace(TRAILING_CLIP_PUNCT, "");
+  if (!head || head.length + ellipsis.length > max) return null;
+  return head + ellipsis;
+}
+
+/**
  * Meta description of at most `max` characters.
  * Text that already fits is returned with whitespace collapsed and trimmed.
- * Longer text keeps the last sentence end (`.`, `!`, `?`, or `…` followed by
+ * Longer text keeps every sentence end (`.`, `!`, `?`, or `…` followed by
  * a space or the end of the string) that still fits, including that mark.
- * Otherwise it cuts at the last space so the result plus `…` fits, after
- * dropping a trailing comma, dash, or other punctuation. Words stay whole,
- * including hyphenated ones such as `40-latka`. A token with no space inside
- * the budget is sliced to `max`: there is no boundary to keep.
+ * When more text follows and the next sentence does not fit whole, as much
+ * of it as fits is appended on the same word boundary, with `…`.
+ * A token with no space inside the budget is sliced to `max` only when no
+ * finished sentence fits. Otherwise those sentences stay and the token is left off.
  */
 export function clipDescription(
   text: string | null | undefined,
@@ -134,21 +157,14 @@ export function clipDescription(
     if (index < 0 || index >= max) break;
     sentenceCut = index;
   }
-  if (sentenceCut >= 0) return chosen.slice(0, sentenceCut + 1);
+  if (sentenceCut < 0) return clipOnWordBoundary(chosen, max) ?? chosen.slice(0, max).trimEnd();
 
-  const ellipsis = "…";
-  const budget = max - ellipsis.length;
-  let boundary = -1;
-  for (let index = Math.min(budget, chosen.length - 1); index >= 0; index -= 1) {
-    if (/\s/.test(chosen[index] ?? "")) {
-      boundary = index;
-      break;
-    }
-  }
-  if (boundary <= 0) return chosen.slice(0, max).trimEnd();
-  const head = chosen.slice(0, boundary).replace(TRAILING_CLIP_PUNCT, "");
-  if (!head || head.length + ellipsis.length > max) return chosen.slice(0, max).trimEnd();
-  return head + ellipsis;
+  const complete = chosen.slice(0, sentenceCut + 1);
+  const rest = chosen.slice(complete.length);
+  if (!rest.trim()) return complete;
+  const partial = clipOnWordBoundary(rest, max - complete.length);
+  if (!partial) return complete;
+  return complete + partial;
 }
 
 export type SeoCopyOverride = {
