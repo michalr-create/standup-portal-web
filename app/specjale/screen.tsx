@@ -44,8 +44,8 @@ function withoutDefiningTag(params: CategoryBrowseSearch): { search: CategoryBro
 export async function specjaleMetadata(page: number): Promise<Metadata> {
   return contentMetadata({
     title: "Specjale stand-up \u2014 pe\u0142ne programy",
-    description: "Pe\u0142nometra\u017cowe programy stand-upowe.",
-    fallbackDescription: "Pe\u0142nometra\u017cowe programy stand-upowe.",
+    description: "Tu znajdziesz pełne programy polskiego stand-upu. Od razu możesz wejść w nowości z 2026 albo w najchętniej oglądane.",
+    fallbackDescription: "Tu znajdziesz pełne programy polskiego stand-upu. Od razu możesz wejść w nowości z 2026 albo w najchętniej oglądane.",
     pathname: PATHNAME,
     page,
   });
