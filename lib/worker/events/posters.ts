@@ -58,8 +58,8 @@ function candidateFrom(row: Record<string, unknown>, nowMs: number): Candidate |
 
 /**
  * Soonest future Going / eBilet / Kupbilecik rows that still have no poster.
- * One Algolia page covers every Going hit. One artist page covers every eBilet date.
- * Kupbilecik is one event page. Already fetched URLs are skipped for the rest of this run.
+ * One Algolia page covers every Going hit on that page. One artist page covers every eBilet date.
+ * Kupbilecik is one event page. URLs in `alreadyFetched` are skipped until the caller clears them.
  */
 export function planPosterBackfill(
   events: Record<string, unknown>[],

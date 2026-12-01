@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { DETAIL_FETCHES_PER_CHUNK, EVENTS_CHUNK_BUDGET_MS, finalizeEventsExit, kupbilecikDetailBudget, orderDetailIds, promoteMissingPosters } from "./events-run.ts";
+import { DETAIL_FETCHES_PER_CHUNK, EVENTS_CHUNK_BUDGET_MS, finalizeEventsExit, freshEventsCursor, kupbilecikDetailBudget, orderDetailIds, POSTER_BACKFILL_RETRY_MS, promoteMissingPosters, retryPosterBackfill, runEventsChunk, writeDrafts } from "./events-run.ts";
+import { Fetcher } from "./http.ts";
+import type { EventDraft } from "./plan.ts";
+import { warsawParts } from "./parsing.ts";
 import { planPosterBackfill, POSTER_BACKFILL_PER_CHUNK } from "./posters.ts";
 
 test("a finished chunk counts this invocation's fetches before deciding success", () => {
@@ -152,4 +155,359 @@ test("poster backfill takes a few future Going, eBilet and Kupbilecik rows and l
   assert.equal(tasks.filter((task) => task.kind === "ebilet").length, 1);
   const again = planPosterBackfill(events, new Date(NOW), 8, new Set(["https://www.kupbilecik.pl/pl/event/224663/choszczno/igor-kwiatkowski"]), true);
   assert.deepEqual(again.map((task) => task.kind), ["ebilet", "kupbilecik"]);
+});
+
+const KEPT_POSTER = "https://res.cloudinary.com/dr89d8ldb/image/upload/keep.jpg";
+const FRESH_POSTER = "https://res.cloudinary.com/dr89d8ldb/image/upload/fresh.jpg";
+const KEPT_ADDRESS = "ul. Lazienkowska 6a, Warszawa";
+
+function draft(overrides: Partial<EventDraft>): EventDraft {
+  return {
+    personId: 1,
+    personIds: [],
+    title: "Program",
+    startsAt: new Date("2027-12-01T18:00:00.000Z"),
+    city: "Warszawa",
+    venue: "Torwar",
+    venueAddress: null,
+    priceFrom: null,
+    currency: "PLN",
+    status: "on_sale",
+    ticketUrl: "https://goingapp.pl/wydarzenie/show",
+    ticketProvider: "going",
+    externalId: "show:2027-12-01:19:00",
+    baseId: "show:2027-12-01:19:00",
+    imageUrl: null,
+    eventId: null,
+    storedExternalId: null,
+    retireIds: [],
+    obsoleteLinks: [],
+    ...overrides,
+  };
+}
+
+type Row = Record<string, unknown>;
+
+function memoryClient(initial: Row[], options?: { dropPoster?: boolean }) {
+  const events = new Map<string, Row>();
+  for (const row of initial) events.set(`${row.ticket_provider}\0${row.external_id}`, { ...row });
+  const upserts: { table: string; rows: Row[] }[] = [];
+
+  function mergeBatch(batch: Row[]) {
+    const columns = new Set<string>();
+    for (const row of batch) for (const key of Object.keys(row)) columns.add(key);
+    for (const row of batch) {
+      const id = `${row.ticket_provider}\0${row.external_id}`;
+      const existing = events.get(id) ?? {};
+      const next: Row = { ...existing };
+      for (const column of columns) next[column] = Object.prototype.hasOwnProperty.call(row, column) ? row[column] : null;
+      if (next.id == null) next.id = 8000 + events.size + 1;
+      if (options?.dropPoster) next.image_url = null;
+      events.set(id, next);
+    }
+  }
+
+  function rowsOf(table: string): Row[] {
+    if (table === "events") return [...events.values()].map((row) => ({ ...row }));
+    if (table === "people") return [{ id: 1, name: "Rafał Pacześ" }];
+    return [];
+  }
+
+  function selectChain(table: string) {
+    let filtered = rowsOf(table);
+    const chain = {
+      range() {
+        return chain;
+      },
+      order() {
+        return chain;
+      },
+      eq(column: string, value: unknown) {
+        filtered = filtered.filter((row) => row[column] === value);
+        return chain;
+      },
+      in(column: string, values: unknown[]) {
+        const allowed = new Set(values);
+        filtered = filtered.filter((row) => allowed.has(row[column]));
+        return chain;
+      },
+      then(onFulfilled: (value: { data: Row[]; error: null }) => unknown, onRejected?: (reason: unknown) => unknown) {
+        return Promise.resolve({ data: filtered.map((row) => ({ ...row })), error: null as null }).then(onFulfilled, onRejected);
+      },
+    };
+    return chain;
+  }
+
+  const client = {
+    from(table: string) {
+      return {
+        select() {
+          return selectChain(table);
+        },
+        upsert(rows: Row[]) {
+          upserts.push({ table, rows: rows.map((row) => ({ ...row })) });
+          if (table === "events") mergeBatch(rows);
+          const echoed = rows.map((row) => {
+            const stored = events.get(`${row.ticket_provider}\0${row.external_id}`);
+            return { ...row, id: stored?.id ?? row.id };
+          });
+          const result = { data: echoed, error: null as null };
+          return {
+            select() {
+              return Promise.resolve(result);
+            },
+            then(onFulfilled: (value: { data: null; error: null }) => unknown, onRejected?: (reason: unknown) => unknown) {
+              return Promise.resolve({ data: null, error: null as null }).then(onFulfilled, onRejected);
+            },
+          };
+        },
+        update(payload: Row) {
+          return {
+            eq(column: string, value: unknown) {
+              if (table === "events" && column === "id") {
+                for (const [key, row] of events) {
+                  if (row.id === value) events.set(key, { ...row, ...payload });
+                }
+              }
+              return Promise.resolve({ data: null, error: null });
+            },
+          };
+        },
+        delete() {
+          const chain = {
+            eq() {
+              return chain;
+            },
+            in() {
+              return Promise.resolve({ data: null, error: null });
+            },
+            then(onFulfilled: (value: { data: null; error: null }) => unknown, onRejected?: (reason: unknown) => unknown) {
+              return Promise.resolve({ data: null, error: null as null }).then(onFulfilled, onRejected);
+            },
+          };
+          return chain;
+        },
+        insert(rows: Row[]) {
+          return Promise.resolve({ data: rows, error: null });
+        },
+      };
+    },
+  };
+
+  return { client: client as never, upserts, events };
+}
+
+test("a batch with a stored poster and a row without one does not mix key sets or clear the poster", async () => {
+  const db = memoryClient([
+    {
+      id: 9001,
+      person_id: 1,
+      ticket_provider: "going",
+      external_id: "keep:2027-12-01:19:00",
+      image_url: KEPT_POSTER,
+      venue_address: KEPT_ADDRESS,
+      price_from: 119,
+      city: "Warszawa",
+      venue: "Torwar",
+      status: "on_sale",
+      ticket_url: "https://goingapp.pl/wydarzenie/keep",
+      currency: "PLN",
+      title: "Program",
+    },
+  ]);
+  await writeDrafts(
+    db.client,
+    [
+      draft({
+        eventId: 9001,
+        externalId: "keep:2027-12-01:19:00",
+        baseId: "keep:2027-12-01:19:00",
+        storedExternalId: "keep:2027-12-01:19:00",
+        ticketUrl: "https://goingapp.pl/wydarzenie/keep",
+        imageUrl: null,
+        venueAddress: null,
+        priceFrom: null,
+      }),
+      draft({
+        externalId: "fresh:2027-12-02:19:00",
+        baseId: "fresh:2027-12-02:19:00",
+        ticketUrl: "https://goingapp.pl/wydarzenie/fresh",
+        imageUrl: FRESH_POSTER,
+        venueAddress: "Rynek 1, Warszawa",
+        priceFrom: 80,
+      }),
+    ],
+    [],
+    [],
+    "2026-12-01T16:30:00.000Z",
+  );
+  const eventUpserts = db.upserts.filter((call) => call.table === "events").map((call) => call.rows);
+  assert.equal(eventUpserts.length, 2);
+  for (const batch of eventUpserts) {
+    const sets = new Set(batch.map((row) => Object.keys(row).sort().join("\0")));
+    assert.equal(sets.size, 1);
+  }
+  const keepBatch = eventUpserts.find((batch) => batch.some((row) => row.external_id === "keep:2027-12-01:19:00"));
+  const freshBatch = eventUpserts.find((batch) => batch.some((row) => row.external_id === "fresh:2027-12-02:19:00"));
+  assert.ok(keepBatch);
+  assert.ok(freshBatch);
+  assert.notEqual(keepBatch, freshBatch);
+  const keepPayload = keepBatch!.find((row) => row.external_id === "keep:2027-12-01:19:00")!;
+  assert.equal("image_url" in keepPayload, false);
+  assert.equal("venue_address" in keepPayload, false);
+  assert.equal("price_from" in keepPayload, false);
+  const kept = db.events.get("going\0keep:2027-12-01:19:00");
+  assert.equal(kept?.image_url, KEPT_POSTER);
+  assert.equal(kept?.venue_address, KEPT_ADDRESS);
+  assert.equal(kept?.price_from, 119);
+  assert.equal(kept?.source_checked_at, "2026-12-01T16:30:00.000Z");
+  assert.equal(db.events.get("going\0fresh:2027-12-02:19:00")?.image_url, FRESH_POSTER);
+});
+
+test("poster backfill retries on the next cron gap and keeps an unfinished Going walk", () => {
+  const now = new Date("2026-12-01T16:30:00.000Z");
+  const url = "https://www.ebilet.pl/widowiska/stand-up/rafal-paczes";
+  const cursor = freshEventsCursor(new Date("2026-11-29T19:17:01.000Z"));
+  cursor.posterFetched = [url];
+  cursor.posterGoingDone = true;
+  cursor.posterGoingFilter = 2;
+  cursor.posterGoingPage = 4;
+  cursor.posterBackfillResetAt = undefined;
+  assert.equal(retryPosterBackfill(cursor, now), true);
+  assert.deepEqual(cursor.posterFetched, []);
+  assert.equal(cursor.posterGoingDone, false);
+  assert.equal(cursor.posterGoingFilter, 0);
+  assert.equal(cursor.posterGoingPage, 0);
+
+  cursor.posterFetched = [url];
+  cursor.posterGoingDone = false;
+  cursor.posterGoingFilter = 1;
+  cursor.posterGoingPage = 3;
+  cursor.posterBackfillResetAt = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
+  assert.equal(retryPosterBackfill(cursor, now), false);
+  assert.deepEqual(cursor.posterFetched, [url]);
+  assert.equal(cursor.posterGoingFilter, 1);
+  assert.equal(cursor.posterGoingPage, 3);
+
+  cursor.posterBackfillResetAt = new Date(now.getTime() - POSTER_BACKFILL_RETRY_MS).toISOString();
+  assert.equal(retryPosterBackfill(cursor, now), true);
+  assert.deepEqual(cursor.posterFetched, []);
+  assert.equal(cursor.posterGoingDone, false);
+  assert.equal(cursor.posterGoingFilter, 1);
+  assert.equal(cursor.posterGoingPage, 3);
+  assert.ok(POSTER_BACKFILL_RETRY_MS < 12 * 60 * 60 * 1000);
+  assert.ok(POSTER_BACKFILL_RETRY_MS > 2 * 60 * 60 * 1000);
+});
+
+const ARTIST_URL = "https://www.ebilet.pl/widowiska/stand-up/rafal-paczes";
+const ARTIST_POSTER = "https://www.ebilet.pl/media/cms/media/rafal.webp";
+const SHOW_START = new Date("2027-12-01T18:00:00.000Z");
+
+function artistHtml(): string {
+  return `<script type="application/ld+json">{"@type":"Event","name":"Rafał Pacześ","startDate":"2027-12-01T19:00:00+01:00","url":"${ARTIST_URL}","image":"${ARTIST_POSTER}","location":{"name":"Klub","address":{"streetAddress":"Rynek 1","postalCode":"00-001","addressLocality":"Warszawa"}},"performer":{"name":"Rafał Pacześ"},"offers":{"price":"80","priceCurrency":"PLN","availability":"https://schema.org/InStock"}}</script>`;
+}
+
+function posterlessEvent(): Row {
+  const parts = warsawParts(SHOW_START);
+  return {
+    id: 9002,
+    person_id: 1,
+    title: "Rafał Pacześ",
+    starts_at: SHOW_START.toISOString(),
+    city: "Warszawa",
+    venue: "Klub",
+    venue_address: "Rynek 1, 00-001, Warszawa",
+    ticket_url: ARTIST_URL,
+    ticket_provider: "ebilet",
+    external_id: `rafal-paczes:${parts.date}:${parts.compact}`,
+    status: "on_sale",
+    image_url: null,
+    price_from: 80,
+    currency: "PLN",
+  };
+}
+
+function quietFetcher(calls: string[]) {
+  return new Fetcher({
+    delayMs: 0,
+    retries: 0,
+    timeoutMs: 1000,
+    sleep: async () => {},
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return new Response(artistHtml(), { status: 200, headers: { "Content-Type": "text/html" } });
+    },
+  });
+}
+
+test("a stuck poster cursor is fetched again and poster_write_lost stays 0 when the poster is stored", async () => {
+  const db = memoryClient([posterlessEvent()]);
+  const calls: string[] = [];
+  const cursor = freshEventsCursor(new Date("2026-11-29T19:17:01.000Z"));
+  cursor.phase = "finish";
+  cursor.posterFetched = [ARTIST_URL];
+  cursor.posterGoingDone = true;
+  cursor.posterGoingFilter = 2;
+  cursor.posterGoingPage = 1;
+  cursor.posterBackfillResetAt = undefined;
+  const result = await runEventsChunk({
+    client: db.client,
+    cursor,
+    now: new Date("2026-12-01T16:30:00.000Z"),
+    budgetMs: 5_000,
+    fetcher: quietFetcher(calls),
+  });
+  assert.equal(calls.includes(ARTIST_URL), true);
+  assert.equal(result.cursor.counters.poster_write_lost, 0);
+  assert.equal([...db.events.values()][0]?.image_url, ARTIST_POSTER);
+  const eventUpserts = db.upserts.filter((call) => call.table === "events");
+  for (const call of eventUpserts) {
+    const sets = new Set(call.rows.map((row) => Object.keys(row).sort().join("\0")));
+    assert.equal(sets.size, 1);
+  }
+});
+
+test("poster_write_lost counts a poster that the follow-up read does not find", async () => {
+  const db = memoryClient([posterlessEvent()], { dropPoster: true });
+  const calls: string[] = [];
+  const cursor = freshEventsCursor(new Date("2026-11-29T19:17:01.000Z"));
+  cursor.phase = "finish";
+  cursor.posterBackfillResetAt = undefined;
+  const result = await runEventsChunk({
+    client: db.client,
+    cursor,
+    now: new Date("2026-12-01T16:30:00.000Z"),
+    budgetMs: 5_000,
+    fetcher: quietFetcher(calls),
+  });
+  assert.equal(calls.includes(ARTIST_URL), true);
+  assert.equal(result.cursor.counters.poster_write_lost, 1);
+  assert.equal([...db.events.values()][0]?.image_url, null);
+});
+
+test("a poster backfill inside the retry window does not fetch the same page again", async () => {
+  const db = memoryClient([posterlessEvent()]);
+  const calls: string[] = [];
+  const now = new Date("2026-12-01T16:30:00.000Z");
+  const cursor = freshEventsCursor(new Date("2026-11-29T19:17:01.000Z"));
+  cursor.phase = "finish";
+  cursor.posterFetched = [ARTIST_URL];
+  cursor.posterGoingDone = true;
+  cursor.posterGoingFilter = 1;
+  cursor.posterGoingPage = 2;
+  cursor.posterBackfillResetAt = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
+  const result = await runEventsChunk({
+    client: db.client,
+    cursor,
+    now,
+    budgetMs: 5_000,
+    fetcher: quietFetcher(calls),
+  });
+  assert.deepEqual(calls, []);
+  assert.equal(result.cursor.posterGoingDone, true);
+  assert.equal(result.cursor.posterGoingFilter, 1);
+  assert.equal(result.cursor.posterGoingPage, 2);
+  assert.deepEqual(result.cursor.posterFetched, [ARTIST_URL]);
+  assert.equal(result.cursor.counters.poster_write_lost, undefined);
+  assert.equal([...db.events.values()][0]?.image_url, null);
 });
