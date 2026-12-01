@@ -63,25 +63,32 @@ test("descriptions clip to 160 and restore broken category diacritics", () => {
   assert.equal(clipDescription("Krotkie\nklipy", "fallback"), "Kr\u00f3tkie klipy");
 });
 
-test("clipDescription keeps a short text, a sentence, or a whole word", () => {
+test("clipDescription keeps a short text, finished sentences, and a whole word", () => {
   assert.equal(clipDescription("  Krótki opis stand-upu.  ", "fallback"), "Krótki opis stand-upu.");
   assert.equal(clipDescription("ą".repeat(160), "fallback"), "ą".repeat(160));
+  assert.equal(
+    clipDescription("Pierwsze zdanie. Drugie też jest krótkie.", "fallback"),
+    "Pierwsze zdanie. Drugie też jest krótkie.",
+  );
 
   const first = "Pierwsze zdanie jest krótkie.";
   const second = " Drugie też.";
   const unfinished = " " + "niedokończone zdanie bez kropki ".repeat(8);
   const sentences = first + second + unfinished;
+  const continued = first + second + " " + "niedokończone zdanie bez kropki ".repeat(3) + "niedokończone zdanie…";
   assert.equal(sentences.length > 160, true);
-  assert.equal(clipDescription(sentences, "fallback"), first + second);
+  assert.equal(continued.length <= 160, true);
+  assert.equal(clipDescription(sentences, "fallback"), continued);
   assert.notEqual(clipDescription(sentences, "fallback"), first);
-  assert.equal(clipDescription(null, sentences), first + second);
+  assert.notEqual(clipDescription(sentences, "fallback"), first + second);
+  assert.equal(clipDescription(null, sentences), continued);
   assert.equal(
     clipDescription("Czy to już koniec? " + "słowo ".repeat(40), "fallback"),
-    "Czy to już koniec?",
+    "Czy to już koniec? " + "słowo ".repeat(22) + "słowo…",
   );
   assert.equal(
     clipDescription("Zapowiedź kończy się tutaj… " + "słowo ".repeat(40), "fallback"),
-    "Zapowiedź kończy się tutaj…",
+    "Zapowiedź kończy się tutaj… " + "słowo ".repeat(21) + "słowo…",
   );
 
   const commaCut = "alfa ".repeat(30) + "beta, " + "gamma ".repeat(10);
@@ -113,6 +120,51 @@ test("clipDescription keeps a short text, a sentence, or a whole word", () => {
   assert.equal(clipDescription("ą".repeat(180), "fallback"), "ą".repeat(160));
   assert.equal(clipDescription("ą".repeat(180), "fallback").includes("…"), false);
   assert.equal(clipDescription("b".repeat(170) + " koniec", "fallback"), "b".repeat(160));
+  assert.equal(clipDescription("Krótko. " + "B".repeat(200), "fallback"), "Krótko.");
+});
+
+test("clipDescription extends a short profile bio into the next sentence", () => {
+  const first = "Sebastian Rejent — polski stand-uper.";
+  const bio =
+    first +
+    " Stand-up robi od 2010 roku, zaczynał w klubie Lorelei; występował w „Comedy Central Prezentuje” i brał udział w roastach, m.in. Michała Szpaka.";
+  assert.equal(first.length < 80, true);
+  assert.equal(bio.length > 160, true);
+  const clipped = clipDescription(bio, "Nagrania.");
+  const expected =
+    "Sebastian Rejent — polski stand-uper. Stand-up robi od 2010 roku, zaczynał w klubie Lorelei; występował w „Comedy Central Prezentuje” i brał udział w roastach…";
+  assert.equal(clipped, expected);
+  assert.equal(clipped.length <= 160, true);
+  assert.equal(clipped.startsWith(`${first} `), true);
+  assert.notEqual(clipped, first);
+  assert.match(clipped, /roastach…$/);
+  assert.equal(clipped.includes("m.in."), false);
+
+  const meta = contentMetadata({
+    title: "Sebastian Rejent — stand-up, nagrania i występy",
+    description: bio,
+    fallbackDescription: "Nagrania, specjale, formaty i nadchodzące występy: Sebastian Rejent w polskim stand-upie.",
+    pathname: "/standuper/sebastian-rejent",
+    openGraphType: "profile",
+  });
+  assert.equal(meta.description, expected);
+  assert.equal(meta.openGraph?.description, expected);
+  assert.equal(meta.twitter?.description, expected);
+  assert.equal(meta.alternates?.canonical, "https://parska.pl/standuper/sebastian-rejent");
+  assert.equal(meta.openGraph?.type, "profile");
+
+  const abbreviated =
+    "Ola Petrus — polska stand-uperka. Na parska.pl można obejrzeć jej nagrania stand-upu z lat 2016–2019, m.in. występy na open micach w warszawskich Hybrydach (2016). Nagrania i terminy.";
+  const stoppedAtAbbreviation =
+    "Ola Petrus — polska stand-uperka. Na parska.pl można obejrzeć jej nagrania stand-upu z lat 2016–2019, m.in.";
+  const abbreviatedClip = clipDescription(abbreviated, "fallback");
+  assert.equal(
+    abbreviatedClip,
+    "Ola Petrus — polska stand-uperka. Na parska.pl można obejrzeć jej nagrania stand-upu z lat 2016–2019, m.in. występy na open micach w warszawskich Hybrydach…",
+  );
+  assert.notEqual(abbreviatedClip, stoppedAtAbbreviation);
+  assert.equal(abbreviatedClip.startsWith(`${stoppedAtAbbreviation} `), true);
+  assert.equal(abbreviatedClip.length <= 160, true);
 });
 
 const SEO_OVERRIDE_EXPECTATIONS: Record<string, { title?: string; description: string; generatedTitle: string }> = {
