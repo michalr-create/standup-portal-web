@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { cityLandingByName } from "./city-landings.ts";
+import { CITY_LANDINGS, cityLandingByName } from "./city-landings.ts";
 import {
   OPEN_MIC_CITIES,
   OPEN_MIC_DESCRIPTION,
@@ -21,7 +21,23 @@ import {
 } from "./open-mic-cities.ts";
 import { buildSitemap, contentMetadata, withSiteTitle } from "./seo.ts";
 
-const SLUGS = ["warszawa", "krakow", "wroclaw", "gdansk", "lodz", "poznan", "lublin", "szczecin"] as const;
+const SLUGS = [
+  "warszawa",
+  "krakow",
+  "wroclaw",
+  "gdansk",
+  "lodz",
+  "poznan",
+  "lublin",
+  "szczecin",
+  "bydgoszcz",
+  "bialystok",
+  "gdynia",
+  "olsztyn",
+  "czestochowa",
+  "zielona-gora",
+  "katowice",
+] as const;
 
 function words(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
@@ -55,14 +71,20 @@ test("national open-mic copy is the approved text and stays inside 160 character
   assert.equal(OPEN_MIC_FAQS[3]?.question, "Jak znaleźć open mic w swoim mieście?");
 });
 
-test("open-mic landings are the first wave plus Szczecin", () => {
+test("every tour landing has an open-mic page, and cities without one stay off", () => {
   assert.deepEqual(
     OPEN_MIC_CITIES.map((city) => city.slug),
     [...SLUGS],
   );
-  for (const slug of ["kielce", "katowice", "kalisz", "bydgoszcz", "gdynia", "sopot"]) {
-    assert.equal(openMicCityBySlug(slug), null, slug);
-    assert.equal(resolveOpenMicCityParam(slug), null, slug);
+  assert.deepEqual(
+    [...OPEN_MIC_CITIES.map((city) => city.slug)].sort(),
+    [...CITY_LANDINGS.map((city) => city.slug)].sort(),
+  );
+  for (const name of ["Kielce", "Kalisz", "Sopot"]) {
+    assert.equal(cityLandingByName(name), null, name);
+    assert.equal(openMicCityByName(name), null, name);
+    assert.equal(openMicCityBySlug(name.toLocaleLowerCase("pl")), null, name);
+    assert.equal(resolveOpenMicCityParam(name.toLocaleLowerCase("pl")), null, name);
   }
   assert.equal(resolveOpenMicCityParam("dodaj"), null);
   assert.equal(resolveOpenMicCityParam("krakow")?.redirect, false);
@@ -73,7 +95,9 @@ test("open-mic landings are the first wave plus Szczecin", () => {
 
   for (const city of OPEN_MIC_CITIES) {
     const tour = cityLandingByName(city.name);
-    if (tour) assert.equal(city.inCity, tour.inCity, city.name);
+    assert.ok(tour, city.name);
+    assert.equal(city.slug, tour.slug, city.name);
+    assert.equal(city.inCity, tour.inCity, city.name);
     assert.equal(openMicCityHeading(city), `Open mic ${city.inCity}`);
     assert.equal(openMicCityTitle(city), `Open mic ${city.name} — terminy i zapisy`);
     const meta = contentMetadata({
@@ -150,6 +174,43 @@ test("catalog intros do not treat to-verify cycles as date-confirmed", () => {
   assert.match(szczecin, /parska\.pl nie prowadzi własnej kasy/);
   assert.doesNotMatch(szczecin, /zł|ul\.|wstęp wolny|adres/i);
   assert.equal(openMicCityBySlug("szczecin")?.intro.length, 2);
+
+  const bydgoszcz = openMicCityBySlug("bydgoszcz")?.intro.join(" ") ?? "";
+  assert.match(bydgoszcz, /Over the Under/);
+  assert.match(bydgoszcz, /do weryfikacji/);
+  assert.match(bydgoszcz, /października 2026/);
+  assert.match(bydgoszcz, /nie opisujemy go jako potwierdzonego/);
+  assert.doesNotMatch(bydgoszcz, /zł|ul\.|wstęp wolny/i);
+
+  const bialystok = openMicCityBySlug("bialystok")?.intro.join(" ") ?? "";
+  assert.match(bialystok, /Zmianie Klimatu/);
+  assert.match(bialystok, /Piętro Niżej/);
+  assert.doesNotMatch(bialystok, /zatwierdzona data jest/);
+
+  const gdynia = openMicCityBySlug("gdynia")?.intro.join(" ") ?? "";
+  assert.match(gdynia, /PIF PAF/);
+  assert.match(gdynia, /Waber i Natan/);
+  assert.match(gdynia, /Nie podajemy tu wieczoru/);
+  assert.doesNotMatch(gdynia, /Desdemona|ERGO/);
+
+  const olsztyn = openMicCityBySlug("olsztyn")?.intro.join(" ") ?? "";
+  assert.match(olsztyn, /Carpenter Inn/);
+  assert.match(olsztyn, /Stand-up Warmia/);
+  assert.match(olsztyn, /jesień–wiosna/);
+
+  const zielona = openMicCityBySlug("zielona-gora")?.intro.join(" ") ?? "";
+  assert.match(zielona, /Raz Kozie Śmiech/);
+  assert.match(zielona, /Piwnicy Teatru 4 Kąty/);
+  assert.doesNotMatch(zielona, /KAWON|Cafe Noir/);
+
+  for (const slug of ["czestochowa", "katowice"] as const) {
+    const intro = openMicCityBySlug(slug)?.intro.join(" ") ?? "";
+    assert.match(intro, /nie ma nazwanego cyklu/);
+    assert.match(intro, /zgłoś go przez formularz/);
+    assert.doesNotMatch(intro, /Jagair|Bristol|Spodek|Gliwicka|Królestwo|Pieron/);
+    assert.doesNotMatch(intro, /zł|ul\.|wstęp wolny/i);
+    assert.equal(openMicCityBySlug(slug)?.intro.length, 2);
+  }
 });
 
 test("a city-only query 308s to the slug and other filters stay on the list", () => {
@@ -172,7 +233,22 @@ test("a city-only query 308s to the slug and other filters stay on the list", ()
   assert.equal(openMicRedirectPath("/open-mic", new URLSearchParams("miasto=Kraków&dzien=3")), null);
   assert.equal(openMicRedirectPath("/open-mic", new URLSearchParams("miasto=Kraków&jezyk=en")), null);
   assert.equal(openMicRedirectPath("/open-mic", new URLSearchParams("miasto=Szczecin")), "/open-mic/szczecin");
+  for (const [name, slug] of [
+    ["Bydgoszcz", "bydgoszcz"],
+    ["Białystok", "bialystok"],
+    ["Gdynia", "gdynia"],
+    ["Olsztyn", "olsztyn"],
+    ["Częstochowa", "czestochowa"],
+    ["Zielona Góra", "zielona-gora"],
+    ["Katowice", "katowice"],
+  ] as const) {
+    assert.equal(publicOpenMicHref({ miasto: name }), `/open-mic/${slug}`, name);
+    assert.equal(openMicRedirectPath("/open-mic", new URLSearchParams([["miasto", name]])), `/open-mic/${slug}`, name);
+    assert.equal(openMicRedirectPath(`/open-mic/${slug}`, new URLSearchParams()), null, slug);
+  }
   assert.equal(openMicRedirectPath("/open-mic", new URLSearchParams("miasto=Kielce")), null);
+  assert.equal(openMicRedirectPath("/open-mic", new URLSearchParams("miasto=Kalisz")), null);
+  assert.equal(openMicRedirectPath("/open-mic", new URLSearchParams("miasto=Sopot")), null);
   assert.equal(openMicRedirectPath("/open-mic", new URLSearchParams("miasto=")), null);
   assert.equal(openMicRedirectPath("/open-mic", new URLSearchParams()), null);
 
@@ -187,7 +263,9 @@ test("a city-only query 308s to the slug and other filters stay on the list", ()
   assert.equal(openMicRedirectPath("/open-mic/szczecin", new URLSearchParams()), null);
   assert.equal(openMicRedirectPath("/open-mic/Szczecin", new URLSearchParams()), "/open-mic/szczecin");
   assert.equal(openMicRedirectPath("/open-mic/kielce", new URLSearchParams()), null);
-  assert.equal(openMicRedirectPath("/open-mic/katowice", new URLSearchParams()), null);
+  assert.equal(openMicRedirectPath("/open-mic/kalisz", new URLSearchParams()), null);
+  assert.equal(openMicRedirectPath("/open-mic/sopot", new URLSearchParams()), null);
+  assert.equal(openMicRedirectPath("/open-mic/Katowice", new URLSearchParams()), "/open-mic/katowice");
   assert.equal(openMicRedirectPath("/open-mic/dodaj", new URLSearchParams()), null);
   assert.equal(openMicRedirectPath("/open-mic/dodaj/", new URLSearchParams()), null);
 
@@ -217,7 +295,8 @@ test("sitemap lists the city URLs and still omits the form and filter queries", 
   assert.equal(urls.includes("https://parska.pl/open-mic"), true);
   assert.equal(urls.includes("https://parska.pl/open-mic/dodaj"), false);
   assert.equal(urls.includes("https://parska.pl/open-mic/kielce"), false);
-  assert.equal(urls.includes("https://parska.pl/open-mic/katowice"), false);
+  assert.equal(urls.includes("https://parska.pl/open-mic/kalisz"), false);
+  assert.equal(urls.includes("https://parska.pl/open-mic/sopot"), false);
   assert.equal(urls.some((url) => url.includes("?") || url.includes("miasto=")), false);
   const national = entries.find((entry) => entry.url === "https://parska.pl/open-mic");
   assert.equal(national?.changeFrequency, "daily");
