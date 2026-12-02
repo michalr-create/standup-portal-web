@@ -74,6 +74,8 @@ export type EventsCursor = {
   posterGoingFilter: number;
   posterGoingPage: number;
   posterGoingDone: boolean;
+  /** When Going/eBilet/Kupbilecik poster flags were last cleared. Absent on cursors saved before that. */
+  posterBackfillResetAt?: string;
   exitCode: number;
   catchupSince: string;
   gapNote: string;
@@ -121,6 +123,7 @@ export function freshEventsCursor(now = new Date()): EventsCursor {
     posterGoingFilter: 0,
     posterGoingPage: 0,
     posterGoingDone: false,
+    posterBackfillResetAt: now.toISOString(),
     exitCode: 0,
     catchupSince: EVENTS_CATCHUP_SINCE,
     gapNote: GAP_NOTE,
@@ -249,7 +252,89 @@ function eventPayload(draft: EventDraft, checkedAt: string): Record<string, unkn
   return row;
 }
 
-async function writeDrafts(client: WorkerClient, drafts: EventDraft[], links: LinkDraft[], events: Record<string, unknown>[], checkedAt: string): Promise<number> {
+/**
+ * PostgREST sets `columns` to the union of keys in one upsert. A row that omits
+ * `image_url`, `venue_address`, or `price_from` is then written as NULL and
+ * wipes the stored value. Identical key sets go in one call; `defaultToNull:
+ * false` leaves every other column as stored.
+ */
+function groupRowsByKeySet(rows: Record<string, unknown>[]): Record<string, unknown>[][] {
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const row of rows) {
+    const key = Object.keys(row).sort().join("\0");
+    const bucket = groups.get(key);
+    if (bucket) bucket.push(row);
+    else groups.set(key, [row]);
+  }
+  return [...groups.values()];
+}
+
+async function upsertEventRows(
+  client: WorkerClient,
+  rows: Record<string, unknown>[],
+  select?: string,
+): Promise<Record<string, unknown>[]> {
+  const written: Record<string, unknown>[] = [];
+  for (const group of groupRowsByKeySet(rows)) {
+    const command = client.from("events").upsert(group, {
+      onConflict: "ticket_provider,external_id",
+      defaultToNull: false,
+    });
+    if (select) {
+      const upserted = await command.select(select);
+      throwIfError(upserted.error);
+      written.push(...((upserted.data ?? []) as unknown as Record<string, unknown>[]));
+    } else {
+      const upserted = await command;
+      throwIfError(upserted.error);
+    }
+  }
+  return written;
+}
+
+const POSTER_PROVIDERS = new Set(["going", "ebilet", "kupbilecik"]);
+
+function posterWriteKey(row: Record<string, unknown>): { provider: string; externalId: string } | null {
+  const provider = String(row.ticket_provider || "");
+  if (!POSTER_PROVIDERS.has(provider)) return null;
+  const externalId = String(row.external_id || "");
+  if (!externalId || !isEventPosterUrl(typeof row.image_url === "string" ? row.image_url : null)) return null;
+  return { provider, externalId };
+}
+
+async function countPosterWriteLost(
+  client: WorkerClient,
+  keys: { provider: string; externalId: string }[],
+): Promise<number> {
+  const wanted = new Map<string, { provider: string; externalId: string }>();
+  for (const key of keys) wanted.set(`${key.provider}\0${key.externalId}`, key);
+  if (!wanted.size) return 0;
+  const found = new Map<string, string | null>();
+  const ids = [...new Set([...wanted.values()].map((key) => key.externalId))];
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const slice = ids.slice(offset, offset + 100);
+    const result = await client.from("events").select("ticket_provider,external_id,image_url").in("external_id", slice);
+    throwIfError(result.error);
+    for (const row of (result.data ?? []) as Record<string, unknown>[]) {
+      const id = `${row.ticket_provider}\0${row.external_id}`;
+      if (!wanted.has(id)) continue;
+      found.set(id, typeof row.image_url === "string" ? row.image_url : null);
+    }
+  }
+  let lost = 0;
+  for (const id of wanted.keys()) {
+    if (!isEventPosterUrl(found.get(id) ?? null)) lost += 1;
+  }
+  return lost;
+}
+
+export async function writeDrafts(
+  client: WorkerClient,
+  drafts: EventDraft[],
+  links: LinkDraft[],
+  events: Record<string, unknown>[],
+  checkedAt: string,
+): Promise<{ count: number; posterKeys: { provider: string; externalId: string }[] }> {
   const activeDrafts = drafts.filter((draft) => !INACTIVE_PROVIDERS.has(draft.ticketProvider));
   const activeLinks = links.filter((link) => !INACTIVE_PROVIDERS.has(link.ticketProvider));
   const byKey = new Map<string, EventDraft>();
@@ -258,16 +343,19 @@ async function writeDrafts(client: WorkerClient, drafts: EventDraft[], links: Li
   const renames = unique.filter((draft) => draft.eventId != null && draft.storedExternalId !== draft.externalId);
   const stable = unique.filter((draft) => !renames.includes(draft));
   const rows = stable.map((draft) => eventPayload(draft, checkedAt));
-  let written: Record<string, unknown>[] = [];
-  if (rows.length) {
-    const upserted = await client.from("events").upsert(rows, { onConflict: "ticket_provider,external_id", defaultToNull: false }).select("id,ticket_provider,external_id");
-    throwIfError(upserted.error);
-    written = (upserted.data ?? []) as Record<string, unknown>[];
+  const posterKeys: { provider: string; externalId: string }[] = [];
+  for (const row of rows) {
+    const key = posterWriteKey(row);
+    if (key) posterKeys.push(key);
   }
+  const written = rows.length ? await upsertEventRows(client, rows, "id,ticket_provider,external_id") : [];
   for (const draft of renames) {
     if (draft.eventId == null) continue;
-    const updated = await client.from("events").update(eventPayload(draft, checkedAt)).eq("id", draft.eventId);
+    const payload = eventPayload(draft, checkedAt);
+    const updated = await client.from("events").update(payload).eq("id", draft.eventId);
     throwIfError(updated.error);
+    const key = posterWriteKey(payload);
+    if (key) posterKeys.push(key);
   }
   const idByKey = new Map<string, number>();
   for (const row of written) idByKey.set(`${row.ticket_provider}\0${row.external_id}`, Number(row.id));
@@ -313,7 +401,7 @@ async function writeDrafts(client: WorkerClient, drafts: EventDraft[], links: Li
     const upserted = await client.from("event_people").upsert(peopleRows, { onConflict: "event_id,person_id", defaultToNull: false });
     throwIfError(upserted.error);
   }
-  return rows.length + renames.length;
+  return { count: rows.length + renames.length, posterKeys };
 }
 
 const POSTER_QUEUE_CAP = 250;
@@ -422,7 +510,11 @@ async function planAndWrite(client: WorkerClient, shows: ParsedShow[], label: st
     links.push(...planned.links);
   }
   const wrote = await writeDrafts(client, drafts, links, events, checkedAt);
-  if (wrote > 0) bump(cursor, "catalog_writes", wrote);
+  if (wrote.count > 0) bump(cursor, "catalog_writes", wrote.count);
+  if (wrote.posterKeys.length) {
+    const lost = await countPosterWriteLost(client, wrote.posterKeys);
+    bump(cursor, "poster_write_lost", lost);
+  }
 }
 
 function rememberListing(cursor: EventsCursor, event: ListingEvent) {
@@ -760,8 +852,7 @@ async function finishPosters(client: WorkerClient, cursor: EventsCursor) {
     rows.push(payload);
   }
   if (rows.length) {
-    const upserted = await client.from("events").upsert(rows, { onConflict: "ticket_provider,external_id", defaultToNull: false });
-    throwIfError(upserted.error);
+    await upsertEventRows(client, rows);
     bump(cursor, "catalog_writes", rows.length);
   }
   bump(cursor, "kupbilecik_poster_fills", rows.length);
@@ -789,6 +880,30 @@ function hydrateEventsCursor(cursor: EventsCursor): void {
   if (!Number.isFinite(cursor.posterGoingFilter) || cursor.posterGoingFilter < 0) cursor.posterGoingFilter = 0;
   if (!Number.isFinite(cursor.posterGoingPage) || cursor.posterGoingPage < 0) cursor.posterGoingPage = 0;
   if (typeof cursor.posterGoingDone !== "boolean") cursor.posterGoingDone = false;
+}
+
+/**
+ * Going / eBilet / Kupbilecik poster flags must not stay set for a whole
+ * multi-day run: a poster wiped after it was written would not be fetched
+ * again until the run ended. Chained chunks are seconds apart and share one
+ * Algolia walk, so this waits out that chain and still fires inside the 12h
+ * gap between the 04:30 and 16:30 crons. Fetched page URLs are dropped then.
+ * The Going page cursor restarts only after that walk has finished — clearing
+ * it mid-walk would keep rereading page 0 and never reach later pages.
+ */
+export const POSTER_BACKFILL_RETRY_MS = 6 * 60 * 60 * 1000;
+
+export function retryPosterBackfill(cursor: EventsCursor, now: Date): boolean {
+  const stamp = typeof cursor.posterBackfillResetAt === "string" ? Date.parse(cursor.posterBackfillResetAt) : Number.NaN;
+  if (Number.isFinite(stamp) && now.getTime() - stamp < POSTER_BACKFILL_RETRY_MS) return false;
+  cursor.posterBackfillResetAt = now.toISOString();
+  cursor.posterFetched = [];
+  if (cursor.posterGoingDone) {
+    cursor.posterGoingDone = false;
+    cursor.posterGoingFilter = 0;
+    cursor.posterGoingPage = 0;
+  }
+  return true;
 }
 
 function rememberPosterFetch(cursor: EventsCursor, url: string): void {
@@ -900,6 +1015,7 @@ export async function runEventsChunk(input: {
   const now = input.now ?? new Date();
   const cursor = input.cursor && input.cursor.phase !== "done" ? input.cursor : freshEventsCursor(now);
   hydrateEventsCursor(cursor);
+  retryPosterBackfill(cursor, now);
   cursor.lockedUntil = new Date(Date.now() + 12 * 60_000).toISOString();
   const deadline = Date.now() + (input.budgetMs ?? EVENTS_CHUNK_BUDGET_MS);
   const checkedAt = cursor.runStartedAt;
