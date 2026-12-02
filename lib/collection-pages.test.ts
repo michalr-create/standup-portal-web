@@ -314,7 +314,17 @@ test("collection pages render the headings, crumbs, ranking links, and paid mark
   const crumbsJs = ts.transpileModule(source("../app/components/Breadcrumbs.tsx"), { compilerOptions }).outputText;
   const chromeJs = ts.transpileModule(source("../app/components/CollectionChrome.tsx"), { compilerOptions }).outputText;
   const crumbsModule = { exports: {} as Record<string, unknown> };
-  new Function("require", "exports", "module", crumbsJs)(require, crumbsModule.exports, crumbsModule);
+  const crumbsRequire = (id: string) => {
+    if (id === "next/link" || id === "next/link.js") {
+      return {
+        __esModule: true,
+        default: ({ href, className, children }: { href: string; className?: string; children?: unknown }) =>
+          React.createElement("a", { href, className }, children),
+      };
+    }
+    return require(id);
+  };
+  new Function("require", "exports", "module", crumbsJs)(crumbsRequire, crumbsModule.exports, crumbsModule);
   const chromeRequire = (id: string) => (id === "./Breadcrumbs" ? crumbsModule.exports : require(id));
   const chrome = new Function("require", "exports", "module", `${chromeJs}\nreturn exports.default;`)(
     chromeRequire,

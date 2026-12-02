@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 const focusRing =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--coral)]";
 
@@ -6,11 +8,17 @@ export type BreadcrumbCrumb = {
   href?: string;
 };
 
+function isInternalHref(href: string): boolean {
+  return href.startsWith("/") && !href.startsWith("//");
+}
+
 /**
  * The Okruszki trail. A crumb with `href` is a link. The current page has no href.
- * Markup matches the bar CollectionChrome used before this was extracted.
+ * Internal hrefs use next/link so client navigation matches the rest of the site.
+ * The rendered anchor classes stay the ones CollectionChrome used before this was extracted.
  */
 export default function Breadcrumbs({ crumbs }: { crumbs: readonly BreadcrumbCrumb[] }) {
+  const linkClass = `hover:text-white ${focusRing}`;
   return (
     <nav
       aria-label="Okruszki"
@@ -21,9 +29,15 @@ export default function Breadcrumbs({ crumbs }: { crumbs: readonly BreadcrumbCru
         <span key={`${crumb.label}-${index}`}>
           {index > 0 ? <span aria-hidden="true">{" / "}</span> : null}
           {crumb.href ? (
-            <a href={crumb.href} className={`hover:text-white ${focusRing}`}>
-              {crumb.label}
-            </a>
+            isInternalHref(crumb.href) ? (
+              <Link href={crumb.href} className={linkClass}>
+                {crumb.label}
+              </Link>
+            ) : (
+              <a href={crumb.href} className={linkClass}>
+                {crumb.label}
+              </a>
+            )
           ) : (
             <span aria-current="page" style={{ color: "var(--paper-dim)" }}>
               {crumb.label}

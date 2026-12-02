@@ -32,6 +32,29 @@ function isNewer(candidate: EventSpecialItem, current: EventSpecialItem): boolea
   return candidate.id > current.id;
 }
 
+/** Case- and diacritic-insensitive. `ł` does not decompose, so it is folded to `l`. */
+export function foldPersonName(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/ł/gi, "l")
+    .toLocaleLowerCase("pl")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** True when the full name already appears in the program title. */
+export function titleContainsPerson(title: string, name: string): boolean {
+  const foldedName = foldPersonName(name);
+  if (!foldedName) return false;
+  return foldPersonName(title).includes(foldedName);
+}
+
+function specialLabel(name: string, title: string, severalPeople: boolean): string {
+  if (!severalPeople || titleContainsPerson(title, name)) return `Obejrzyj program: ${title}`;
+  return `Obejrzyj program ${name}: ${title}`;
+}
+
 function newestForPerson(specials: readonly EventSpecialItem[], slug: string): EventSpecialItem | null {
   let best: EventSpecialItem | null = null;
   for (const item of specials) {
@@ -43,8 +66,8 @@ function newestForPerson(specials: readonly EventSpecialItem[], slug: string): E
 
 /**
  * Newest public special for each billed person, in bill order.
- * One person: „Obejrzyj program: {tytuł}”. Several people on the poster:
- * „Obejrzyj program {Imię}: {tytuł}”, because the recording title may omit the name.
+ * One person, or a shared bill whose title already names them:
+ * „Obejrzyj program: {tytuł}”. Otherwise „Obejrzyj program {Imię}: {tytuł}”.
  */
 export function eventSpecialLines(
   people: readonly EventSpecialPerson[],
@@ -68,7 +91,7 @@ export function eventSpecialLines(
       key: slug,
       href,
       title,
-      label: severalPeople ? `Obejrzyj program ${name}: ${title}` : `Obejrzyj program: ${title}`,
+      label: specialLabel(name, title, severalPeople),
     });
   }
   return lines;

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { CITY_LANDINGS, cityLeadParagraphs } from "./city-landings.ts";
 import { linkOpenMicCityPhrase } from "./city-open-mic-phrase.ts";
-import { eventSpecialLines } from "./event-specials.ts";
+import { eventSpecialLines, titleContainsPerson } from "./event-specials.ts";
 import { sectionBreadcrumbGraph } from "./jsonld.ts";
 import { OPEN_MIC_CITIES, openMicCityByName } from "./open-mic-cities.ts";
 import { absoluteUrl } from "./seo.ts";
@@ -168,6 +168,44 @@ test("an event links each billed person's newest special, at most two", () => {
     ["ala", "bar"],
   );
   assert.equal(eventSpecialLines([{ name: "Nikt", slug: "nikt" }], specials, false).length, 0);
+
+  const named = {
+    id: 9,
+    slug: "prokuratoura",
+    title: "RAFAŁ PACZEŚ - ProkuraTOUR'a (2025)",
+    published_at: "2025-06-01T00:00:00.000Z",
+    people: [{ slug: "rafal-paczes" }],
+  };
+  const bare = {
+    id: 10,
+    slug: "material-z-trasy",
+    title: "Materiał z trasy Pacześ i Lotek Tour (2024)",
+    published_at: "2024-06-01T00:00:00.000Z",
+    people: [{ slug: "lotek" }],
+  };
+  assert.equal(titleContainsPerson(named.title, "Rafał Pacześ"), true);
+  assert.equal(titleContainsPerson("Rafal Paczes - program", "Rafał Pacześ"), true);
+  assert.equal(titleContainsPerson(bare.title, "Łukasz Lotek Lodkowski"), false);
+  assert.equal(titleContainsPerson(bare.title, "Rafał Pacześ"), false);
+  const bill = eventSpecialLines(
+    [
+      { name: "Rafał Pacześ", slug: "rafal-paczes" },
+      { name: "Łukasz Lotek Lodkowski", slug: "lotek" },
+    ],
+    [named, bare],
+    true,
+  );
+  assert.equal(bill[0]?.label, "Obejrzyj program: Rafał Pacześ - ProkuraTOUR'a (2025)");
+  assert.equal(
+    bill[1]?.label,
+    "Obejrzyj program Łukasz Lotek Lodkowski: Materiał z trasy Pacześ i Lotek Tour (2024)",
+  );
+  const alone = eventSpecialLines(
+    [{ name: "Łukasz Lotek Lodkowski", slug: "lotek" }],
+    [bare],
+    false,
+  );
+  assert.equal(alone[0]?.label, "Obejrzyj program: Materiał z trasy Pacześ i Lotek Tour (2024)");
 });
 
 test("section hubs get a Start breadcrumb list and the other five links stay in place", () => {
@@ -243,7 +281,9 @@ test("section hubs get a Start breadcrumb list and the other five links stay in 
   const cityMoreAt = leaf.indexOf("Więcej ${landing.inCity}");
   const watchAt = leaf.indexOf("specialLines.map");
   assert.ok(moreAt > 0 && cityMoreAt > moreAt && watchAt > cityMoreAt);
-  assert.match(leaf, /inline-block max-w-full py-1 text-sm font-bold underline-offset-4 hover:underline line-clamp-2/);
+  assert.match(leaf, /inline-block max-w-full py-1 text-sm font-bold underline-offset-4 hover:underline \$\{focusRing\}/);
+  assert.match(leaf, /<span className="line-clamp-2">\{line\.label\}<\/span>/);
+  assert.doesNotMatch(leaf, /hover:underline line-clamp-2/);
   assert.match(leaf, /title=\{line\.title\}/);
   assert.match(leaf, /eventSpecialLines\(profileLinks, specials, roster\.length > 1\)/);
   assert.match(leaf, /getPublicSpecials\(\)/);

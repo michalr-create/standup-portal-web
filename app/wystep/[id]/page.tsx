@@ -433,10 +433,10 @@ export default async function WystepPage({ params }: Props) {
                       key={line.key}
                       href={line.href}
                       title={line.title}
-                      className={`inline-block max-w-full py-1 text-sm font-bold underline-offset-4 hover:underline line-clamp-2 ${focusRing}`}
+                      className={`inline-block max-w-full py-1 text-sm font-bold underline-offset-4 hover:underline ${focusRing}`}
                       style={{ color: "var(--coral)" }}
                     >
-                      {line.label}
+                      <span className="line-clamp-2">{line.label}</span>
                     </Link>
                   ))}
                 </div>
