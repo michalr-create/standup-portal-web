@@ -27,6 +27,18 @@ const nextConfig = {
       },
     ];
   },
+  async rewrites() {
+    return [
+      // IndexNow verification file at /{INDEXNOW_KEY}.txt. The name has to
+      // look like a key (8–128 of [A-Za-z0-9-]). /robots.txt is shorter, so
+      // app/robots.ts and any other short .txt route stay where they are.
+      // The route itself returns the key only when the name matches the env.
+      {
+        source: "/:file([A-Za-z0-9-]{8,128}).txt",
+        destination: "/api/indexnow-key/:file",
+      },
+    ];
+  },
 };
 
 module.exports = nextConfig;
