@@ -7,10 +7,11 @@ import {
 import { slugify } from "./slugify.ts";
 
 /**
- * Open-mic city pages. First wave only: cities that still had at least
- * two public cycles (active + to_verify) on 26 November 2026.
- * Szczecin, Kielce, Katowice and every one-cycle city stay off this list.
- * `inCity` is copied from the tour landings ("w Krakowie", "we Wrocławiu", "w Lublinie").
+ * Open-mic city pages. The first seven still had at least two public cycles
+ * (active + to_verify) on 26 November 2026. Szczecin is included as well so
+ * `/open-mic/szczecin` resolves; its live list can be empty.
+ * Kielce, Katowice and every other one-cycle city stay off this list.
+ * `inCity` is copied from the tour landings ("w Krakowie", "we Wrocławiu", "w Lublinie", "w Szczecinie").
  */
 export type OpenMicCity = {
   slug: string;
@@ -82,6 +83,9 @@ function city(name: string, fallbackInCity: string, intro: readonly string[]): O
  * to_verify are not described as date-confirmed. No venue or free-admission
  * claim is added beyond audience_price_text / venue / language / whether a
  * future approved date existed that day.
+ * Szczecin's intro follows the tour landing only (Stand-up Ekspedycja in
+ * Exp Pub, Wednesday open mic at klub Szafa marked do weryfikacji). It does
+ * not claim a current date; the list under the intro is the live catalog.
  */
 export const OPEN_MIC_CITIES: readonly OpenMicCity[] = [
   city("Warszawa", "w Warszawie", [
@@ -104,6 +108,10 @@ export const OPEN_MIC_CITIES: readonly OpenMicCity[] = [
   ]),
   city("Lublin", "w Lublinie", [
     "Open mic w Lublinie to dwa cykle w Pubie Just Crafted. Stand-up Open Mic – Lubelscy Komicy jest po polsku i ma w kalendarzu najbliższe terminy. Lublin English Stand-Up Open Mic jest po angielsku i też ma datę na karcie; wpis o wstępie to dobrowolna dotacja, nie darmowe wejście. Scena i zasady zapisów są przy cyklu. Bilety albo zapisy otwierają się u organizatora — parska.pl nie prowadzi własnej kasy.",
+  ]),
+  city("Szczecin", "w Szczecinie", [
+    "Open mic w Szczecinie: w opisach serwisu jest m.in. Stand-up Ekspedycja w Exp Pubie i środowy open mic w klubie Szafa (status do weryfikacji — nie opisujemy go jako potwierdzonego).",
+    "Lista poniżej jest aktualna. Scena, zasady zapisów i najbliższy termin są przy cyklu, o ile data jest już w kalendarzu. Link do biletów otwiera się u organizatora — parska.pl nie prowadzi własnej kasy.",
   ]),
 ];
 
