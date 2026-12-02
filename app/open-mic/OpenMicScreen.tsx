@@ -91,6 +91,7 @@ export default function OpenMicScreen({
 }) {
   const filtered = hasActiveOpenMicFilters(filters);
   const tour = city ? cityLandingByName(city.name) : null;
+  const cityEmpty = city != null && catalogOk && view.cycles.length === 0 && view.dates.length === 0;
   const countLabel = !catalogOk
     ? "błąd wczytywania"
     : view.catalogCount === 0
@@ -172,7 +173,7 @@ export default function OpenMicScreen({
           </div>
         </header>
 
-        {catalogOk && view.catalogCount > 0 && (
+        {catalogOk && view.catalogCount > 0 && !cityEmpty && (
           <>
             {showHomeCityRedirect ? <HomeCityRedirect pathname="/open-mic" cities={view.cities} /> : null}
             <OpenMicFilters filters={filters} cities={view.cities} explicitAllCities={explicitAllCities} />
@@ -182,6 +183,19 @@ export default function OpenMicScreen({
         {!catalogOk ? (
           <Notice eyebrow="open mic" title="Coś poszło nie tak">
             Nie udało się wczytać open miców. Odśwież stronę za chwilę.
+          </Notice>
+        ) : cityEmpty ? (
+          <Notice eyebrow="open mic" title="Brak open miców">
+            <p className="m-0">
+              {`Nie mamy jeszcze open miców ${city.inCity}. Znasz jakiś? `}
+              <Link
+                href="/open-mic/dodaj"
+                className="font-black underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--coral)]"
+                style={{ color: "var(--coral)" }}
+              >
+                Zgłoś go
+              </Link>
+            </p>
           </Notice>
         ) : view.catalogCount === 0 ? (
           <Notice eyebrow="open mic" title="Brak open miców">
