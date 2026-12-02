@@ -7,10 +7,10 @@ import {
 import { slugify } from "./slugify.ts";
 
 /**
- * Open-mic city pages. The first seven still had at least two public cycles
- * (active + to_verify) on 26 November 2026. Szczecin is included as well so
- * `/open-mic/szczecin` resolves; its live list can be empty.
- * Kielce, Katowice and every other one-cycle city stay off this list.
+ * Open-mic city pages. One page per tour landing in `city-landings.ts`.
+ * The first seven still had at least two public cycles (active + to_verify)
+ * on 26 November 2026; the rest were added later. A live list can be empty.
+ * Kielce, Kalisz and Sopot stay off this list: they have no tour landing.
  * `inCity` is copied from the tour landings ("w Krakowie", "we Wrocławiu", "w Lublinie", "w Szczecinie").
  */
 export type OpenMicCity = {
@@ -83,9 +83,10 @@ function city(name: string, fallbackInCity: string, intro: readonly string[]): O
  * to_verify are not described as date-confirmed. No venue or free-admission
  * claim is added beyond audience_price_text / venue / language / whether a
  * future approved date existed that day.
- * Szczecin's intro follows the tour landing only (Stand-up Ekspedycja in
- * Exp Pub, Wednesday open mic at klub Szafa marked do weryfikacji). It does
- * not claim a current date; the list under the intro is the live catalog.
+ * Szczecin and the later tour cities follow the tour landing and, where
+ * present, `KNOWN_CYCLES`. A to_verify note is not a confirmed date.
+ * Częstochowa and Katowice have no named cycle in either place.
+ * The list under the intro is the live catalog.
  */
 export const OPEN_MIC_CITIES: readonly OpenMicCity[] = [
   city("Warszawa", "w Warszawie", [
@@ -111,6 +112,34 @@ export const OPEN_MIC_CITIES: readonly OpenMicCity[] = [
   ]),
   city("Szczecin", "w Szczecinie", [
     "Open mic w Szczecinie: w opisach serwisu jest m.in. Stand-up Ekspedycja w Exp Pubie i środowy open mic w klubie Szafa (status do weryfikacji — nie opisujemy go jako potwierdzonego).",
+    "Lista poniżej jest aktualna. Scena, zasady zapisów i najbliższy termin są przy cyklu, o ile data jest już w kalendarzu. Link do biletów otwiera się u organizatora — parska.pl nie prowadzi własnej kasy.",
+  ]),
+  city("Bydgoszcz", "w Bydgoszczy", [
+    "Open mic w Bydgoszczy: w opisach serwisu jest cykl w pubie Over the Under, ze statusem do weryfikacji (nowy sezon od października 2026) — nie opisujemy go jako potwierdzonego.",
+    "Lista poniżej jest aktualna. Scena, zasady zapisów i najbliższy termin są przy cyklu, o ile data jest już w kalendarzu. Link do biletów otwiera się u organizatora — parska.pl nie prowadzi własnej kasy.",
+  ]),
+  city("Białystok", "w Białymstoku", [
+    "Open mic w Białymstoku: w opisach serwisu jest cykl w Zmianie Klimatu (scena Piętro Niżej). Czy jest już najbliższa zatwierdzona data, widać na liście poniżej.",
+    "Lista poniżej jest aktualna. Scena, zasady zapisów i najbliższy termin są przy cyklu, o ile data jest już w kalendarzu. Link do biletów otwiera się u organizatora — parska.pl nie prowadzi własnej kasy.",
+  ]),
+  city("Gdynia", "w Gdyni", [
+    "Open mic w Gdyni: w opisach serwisu jest cykl Noc Open Mic – Waber i Natan w PIF PAF. Nie podajemy tu wieczoru, którego nie ma na liście poniżej.",
+    "Lista poniżej jest aktualna. Scena, zasady zapisów i najbliższy termin są przy cyklu, o ile data jest już w kalendarzu. Link do biletów otwiera się u organizatora — parska.pl nie prowadzi własnej kasy.",
+  ]),
+  city("Olsztyn", "w Olsztynie", [
+    "Open mic w Olsztynie: w opisach serwisu jest cykl Stand-up Warmia – Open Mic w Irish Pub Carpenter Inn (ok. raz w miesiącu, sezon jesień–wiosna). Czy jest już najbliższa zatwierdzona data, widać na liście poniżej.",
+    "Lista poniżej jest aktualna. Scena, zasady zapisów i najbliższy termin są przy cyklu, o ile data jest już w kalendarzu. Link do biletów otwiera się u organizatora — parska.pl nie prowadzi własnej kasy.",
+  ]),
+  city("Częstochowa", "w Częstochowie", [
+    "Open mic w Częstochowie. W opisach serwisu nie ma nazwanego cyklu z tego miasta. Jeśli znasz taki wieczór, zgłoś go przez formularz — po sprawdzeniu trafi na listę poniżej.",
+    "Lista poniżej jest aktualna. Scena, zasady zapisów i najbliższy termin są przy cyklu, o ile data jest już w kalendarzu. Link do biletów otwiera się u organizatora — parska.pl nie prowadzi własnej kasy.",
+  ]),
+  city("Zielona Góra", "w Zielonej Górze", [
+    "Open mic w Zielonej Górze: w opisach serwisu jest cykl „Raz Kozie Śmiech” w Piwnicy Teatru 4 Kąty. Aktualną datę i zasady zapisów widać na liście poniżej.",
+    "Lista poniżej jest aktualna. Scena, zasady zapisów i najbliższy termin są przy cyklu, o ile data jest już w kalendarzu. Link do biletów otwiera się u organizatora — parska.pl nie prowadzi własnej kasy.",
+  ]),
+  city("Katowice", "w Katowicach", [
+    "Open mic w Katowicach. W opisach serwisu nie ma nazwanego cyklu z tego miasta. Jeśli znasz taki wieczór, zgłoś go przez formularz — po sprawdzeniu trafi na listę poniżej.",
     "Lista poniżej jest aktualna. Scena, zasady zapisów i najbliższy termin są przy cyklu, o ile data jest już w kalendarzu. Link do biletów otwiera się u organizatora — parska.pl nie prowadzi własnej kasy.",
   ]),
 ];
