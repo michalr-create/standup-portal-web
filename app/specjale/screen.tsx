@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { unstable_cache } from "next/cache";
 import { redirect } from "next/navigation";
+import Breadcrumbs from "@/app/components/Breadcrumbs";
+import JsonLd from "@/app/components/JsonLd";
+import { sectionBreadcrumbGraph } from "@/lib/jsonld";
 import { contentMetadata } from "@/lib/seo";
 import { getTagBrowse } from "@/lib/data";
 import FilterableItemsBrowser from "@/app/components/FilterableItemsBrowser";
@@ -87,8 +90,11 @@ export async function SpecjaleScreen({
   const hrefForPage = (page: number) => browsePageHref(PATHNAME, parsed, page);
 
   return (
-    <div className="band">
+    <>
+      <JsonLd data={sectionBreadcrumbGraph("Specjale", "/specjale")} />
+      <div className="band">
       <div className="max-w-6xl mx-auto">
+        <Breadcrumbs crumbs={[{ href: "/", label: "Start" }, { label: "Specjale" }]} />
         <header className="mb-8">
           <h1 className="font-black m-0 leading-none" style={{ fontSize: "clamp(32px, 4vw, 44px)", letterSpacing: "-.025em" }}>
             Specjale<span className="dot-accent">.</span>
@@ -140,6 +146,7 @@ export async function SpecjaleScreen({
           hrefForPage={hrefForPage}
         />
       </div>
-    </div>
+      </div>
+    </>
   );
 }

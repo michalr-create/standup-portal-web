@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { getAllPeople, getApprovedItemCountsByPersonId } from "@/lib/data";
+import Breadcrumbs from "@/app/components/Breadcrumbs";
+import JsonLd from "@/app/components/JsonLd";
 import StanduperzyList from "@/app/components/StanduperzyList";
+import { sectionBreadcrumbGraph } from "@/lib/jsonld";
 import { contentMetadata } from "@/lib/seo";
 
 export const revalidate = 3600;
@@ -25,8 +28,11 @@ export default async function StanduperzyPage() {
   }));
 
   return (
-    <div className="band">
+    <>
+      <JsonLd data={sectionBreadcrumbGraph("Standuperzy", "/standuperzy")} />
+      <div className="band">
       <div className="max-w-6xl mx-auto">
+        <Breadcrumbs crumbs={[{ href: "/", label: "Start" }, { label: "Standuperzy" }]} />
         <header className="mb-8">
           <div className="flex items-baseline gap-4 flex-wrap mb-2">
             <h1 className="font-black m-0 leading-none" style={{ fontSize: "clamp(32px, 4vw, 44px)", letterSpacing: "-.025em" }}>
@@ -48,6 +54,7 @@ export default async function StanduperzyPage() {
         </header>
         <StanduperzyList people={directory} />
       </div>
-    </div>
+      </div>
+    </>
   );
 }

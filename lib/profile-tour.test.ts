@@ -45,7 +45,7 @@ test("standuper profile links to filtered trasy and scrolls one row per category
   assert.match(tour, /name=\{personName\}/);
   assert.match(tour, /count=\{tourCount\}/);
   assert.match(tour, /dates=\{tourDates\.map\(upcomingDateFromTourEvent\)\}/);
-  assert.match(page, /listUpcomingDatesForPerson\(person\.id, now\)/);
+  assert.match(page, /listUpcomingDatesForPerson\(person\.id, now, PROFILE_TOUR_COUNT_CAP\)/);
   assert.match(page, /personPageGraph/);
   assert.doesNotMatch(page, /eventPageGraph|eventNode/);
   const rowsAt = page.indexOf("blocks.map");
@@ -76,5 +76,9 @@ test("standuper profile links to filtered trasy and scrolls one row per category
   assert.ok(buttonAt > 0 && listAt > buttonAt);
   assert.match(section, /profileUpcomingDates\(dates, count\)/);
   assert.match(section, /label="Najbliższe terminy"/);
+  assert.match(section, /profileCityLinks\(dates\)/);
+  assert.match(section, /Gra w miastach:/);
+  const citiesAt = section.indexOf("Gra w miastach:");
+  assert.ok(citiesAt > listAt);
   assert.doesNotMatch(section, /formatEventWhen|formatRelativeWhen|Bilety|bilety|TourRow|events\.map|Wszystkie terminy/);
 });

@@ -1,12 +1,7 @@
 import type { ReactNode } from "react";
+import Breadcrumbs, { type BreadcrumbCrumb } from "./Breadcrumbs";
 
-const focusRing =
-  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--coral)]";
-
-export type CollectionCrumb = {
-  label: string;
-  href?: string;
-};
+export type CollectionCrumb = BreadcrumbCrumb;
 
 export type CollectionFaq = {
   question: string;
@@ -33,26 +28,7 @@ export default function CollectionChrome({
   return (
     <div className="band">
       <div className="max-w-6xl mx-auto">
-        <nav
-          aria-label="Okruszki"
-          className="mono mb-5 text-xs uppercase"
-          style={{ color: "var(--paper-mute)", letterSpacing: ".16em" }}
-        >
-          {crumbs.map((crumb, index) => (
-            <span key={`${crumb.label}-${index}`}>
-              {index > 0 ? <span aria-hidden="true">{" / "}</span> : null}
-              {crumb.href ? (
-                <a href={crumb.href} className={`hover:text-white ${focusRing}`}>
-                  {crumb.label}
-                </a>
-              ) : (
-                <span aria-current="page" style={{ color: "var(--paper-dim)" }}>
-                  {crumb.label}
-                </span>
-              )}
-            </span>
-          ))}
-        </nav>
+        <Breadcrumbs crumbs={crumbs} />
 
         <header className="mb-8">
           <h1

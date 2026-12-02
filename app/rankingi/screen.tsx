@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import Breadcrumbs from "@/app/components/Breadcrumbs";
+import JsonLd from "@/app/components/JsonLd";
+import { sectionBreadcrumbGraph } from "@/lib/jsonld";
 import { contentMetadata } from "@/lib/seo";
 import RankingCards from "@/app/components/RankingCards";
 import { getRanking } from "@/lib/rankings-data";
@@ -59,8 +62,11 @@ export async function RankingiScreen({
     : [];
 
   return (
-    <div className="band">
+    <>
+      <JsonLd data={sectionBreadcrumbGraph("Rankingi", "/rankingi")} />
+      <div className="band">
       <div className="max-w-6xl mx-auto">
+        <Breadcrumbs crumbs={[{ href: "/", label: "Start" }, { label: "Rankingi" }]} />
         <header className="mb-6">
           <h1
             className="font-black m-0 leading-none"
@@ -182,7 +188,8 @@ export async function RankingiScreen({
           <RankingShows shows={data.shows} />
         )}
       </div>
-    </div>
+      </div>
+    </>
   );
 }
 

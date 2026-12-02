@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import Breadcrumbs from "@/app/components/Breadcrumbs";
+import JsonLd from "@/app/components/JsonLd";
 import { trasyLandingRedirect } from "@/lib/city-landings";
+import { sectionBreadcrumbGraph } from "@/lib/jsonld";
 import { contentMetadata } from "@/lib/seo";
 import { permanentRedirect, redirect } from "next/navigation";
 import EventCard from "./EventCard";
@@ -146,8 +149,11 @@ export async function TrasyScreen({ raw }: { raw: TrasySearch }) {
   const hrefForPage = (page: number) => trasyHref({ ...parsed.filters, page });
 
   return (
-    <div className="band">
+    <>
+      <JsonLd data={sectionBreadcrumbGraph("Trasy", "/trasy")} />
+      <div className="band">
       <div className="mx-auto max-w-6xl">
+        <Breadcrumbs crumbs={[{ href: "/", label: "Start" }, { label: "Trasy" }]} />
         <header className="mb-4 lg:mb-8">
           <div className="mb-2 flex flex-wrap items-baseline gap-4">
             <h1
@@ -235,6 +241,7 @@ export async function TrasyScreen({ raw }: { raw: TrasySearch }) {
           </TrasyFilters>
         )}
       </div>
-    </div>
+      </div>
+    </>
   );
 }

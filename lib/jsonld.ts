@@ -53,6 +53,19 @@ export function breadcrumbList(items: readonly BreadcrumbItem[]): JsonLdNode {
   };
 }
 
+/** BreadcrumbList for a top-level section hub. The trail is Start / {name}. */
+export function sectionBreadcrumbGraph(name: string, pathname: string): JsonLdNode {
+  return {
+    "@context": SCHEMA_CONTEXT,
+    "@graph": [
+      breadcrumbList([
+        { name: "Start", url: absoluteUrl("/") },
+        { name, url: absoluteUrl(pathname) },
+      ]),
+    ],
+  };
+}
+
 export function specialBreadcrumbs(title: string, pageUrl: string): JsonLdNode {
   return breadcrumbList([
     { name: "Start", url: absoluteUrl("/") },
