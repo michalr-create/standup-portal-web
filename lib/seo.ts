@@ -272,6 +272,8 @@ type ContentMetadataInput = {
    * Clipping them would cut a sentence. Every other page stays clipped.
    */
   preserveDescription?: boolean;
+  /** When set, overrides the default index,follow. Unset leaves robots off the tag. */
+  robots?: Metadata["robots"];
 };
 
 function absoluteImage(image: string | null | undefined): string | null {
@@ -298,6 +300,7 @@ export function contentMetadata(input: ContentMetadataInput): Metadata {
     // Absolute so the layout template cannot append a second " — parska.".
     title: { absolute: socialTitle },
     description,
+    ...(input.robots != null ? { robots: input.robots } : {}),
     alternates: { canonical: url },
     openGraph: {
       type: openGraphType,

@@ -13,12 +13,15 @@ import {
   openMicCityCountLabel,
   openMicCityFaqs,
   openMicCityHeading,
+  openMicCityIsIndexable,
+  openMicCitySitemapOmissions,
   openMicCityTitle,
   openMicMiddlewareRedirect,
   openMicRedirectPath,
   publicOpenMicHref,
   resolveOpenMicCityParam,
 } from "./open-mic-cities.ts";
+import { buildOpenMicView, emptyOpenMicFilters, type OpenMicCycle, type OpenMicDate } from "./open-mics.ts";
 import { buildSitemap, contentMetadata, withSiteTitle } from "./seo.ts";
 
 const SLUGS = [
@@ -282,6 +285,116 @@ test("a city-only query 308s to the slug and other filters stay on the list", ()
   assert.equal(openMicMiddlewareRedirect(new URL("https://parska.pl/open-mic?miasto=Krak%C3%B3w&dzien=3")), null);
 });
 
+function cycle(partial: Partial<OpenMicCycle> & Pick<OpenMicCycle, "id" | "name" | "city">): OpenMicCycle {
+  return {
+    slug: "cykl",
+    venue: null,
+    address: null,
+    lat: null,
+    lng: null,
+    recurrence_text: null,
+    language: "pl",
+    signup_info: null,
+    signup_url: null,
+    rules: null,
+    audience_price_text: null,
+    organizer: null,
+    status: "active",
+    ...partial,
+  };
+}
+
+function upcomingDate(partial: Partial<OpenMicDate> & Pick<OpenMicDate, "id" | "starts_at">): OpenMicDate {
+  return {
+    open_mic_id: 1,
+    title: null,
+    city: "Częstochowa",
+    venue: null,
+    provider: "other",
+    url: null,
+    status: "on_sale",
+    ...partial,
+  };
+}
+
+test("openMicCityIsIndexable: empty is false, one cycle is true, a catalog error is true", () => {
+  const now = new Date("2026-12-02T12:00:00.000Z");
+  const empty = buildOpenMicView([], [], { ...emptyOpenMicFilters(), miasto: "Częstochowa" }, now);
+  assert.equal(empty.cycles.length, 0);
+  assert.equal(empty.dates.length, 0);
+  assert.equal(openMicCityIsIndexable(empty), false);
+
+  const one = buildOpenMicView(
+    [cycle({ id: 1, name: "Ekspedycja", city: "Szczecin" })],
+    [],
+    { ...emptyOpenMicFilters(), miasto: "Szczecin" },
+    now,
+  );
+  assert.equal(one.cycles.length, 1);
+  assert.equal(one.dates.length, 0);
+  assert.equal(openMicCityIsIndexable(one), true);
+  assert.equal(
+    openMicCityIsIndexable({
+      cycles: [],
+      dates: [upcomingDate({ id: 9, starts_at: "2026-12-03T18:00:00.000Z" })],
+    }),
+    true,
+  );
+
+  assert.equal(openMicCityIsIndexable(null), true);
+
+  const blocked = contentMetadata({
+    title: openMicCityTitle(openMicCityBySlug("czestochowa")!),
+    description: "Open mic test.",
+    fallbackDescription: "Open mic test.",
+    pathname: "/open-mic/czestochowa",
+    robots: { index: false, follow: true },
+  });
+  assert.deepEqual(blocked.robots, { index: false, follow: true });
+  assert.equal(blocked.alternates?.canonical, "https://parska.pl/open-mic/czestochowa");
+  assert.equal(blocked.description, "Open mic test.");
+  const indexed = contentMetadata({
+    title: openMicCityTitle(openMicCityBySlug("szczecin")!),
+    description: "Open mic test.",
+    fallbackDescription: "Open mic test.",
+    pathname: "/open-mic/szczecin",
+  });
+  assert.equal(indexed.robots, undefined);
+  assert.equal(indexed.alternates?.canonical, "https://parska.pl/open-mic/szczecin");
+});
+
+test("sitemap omissions follow the live city view and fail open when the catalog errors", () => {
+  const now = new Date("2026-12-02T12:00:00.000Z");
+  const szczecin = cycle({ id: 7, name: "Ekspedycja", city: "Szczecin" });
+  const omitted = openMicCitySitemapOmissions({ ok: true, cycles: [szczecin], dates: [] }, now);
+  assert.equal(omitted.includes("/open-mic/szczecin"), false);
+  for (const slug of ["czestochowa", "katowice", "gdynia", "zielona-gora", "warszawa"] as const) {
+    assert.equal(omitted.includes(`/open-mic/${slug}`), true, slug);
+  }
+  assert.equal(omitted.length, OPEN_MIC_CITIES.length - 1);
+
+  const none = openMicCitySitemapOmissions({ ok: true, cycles: [], dates: [] }, now);
+  assert.deepEqual(
+    none,
+    OPEN_MIC_CITIES.map((city) => `/open-mic/${city.slug}`),
+  );
+
+  const failed = openMicCitySitemapOmissions({ ok: false, cycles: [], dates: [] }, now);
+  assert.deepEqual(failed, []);
+
+  const entries = buildSitemap([], []);
+  const drop = new Set(omitted);
+  const urls = entries.filter((entry) => !drop.has(new URL(entry.url).pathname)).map((entry) => entry.url);
+  assert.equal(urls.includes("https://parska.pl/open-mic/szczecin"), true);
+  assert.equal(urls.includes("https://parska.pl/open-mic/czestochowa"), false);
+  assert.equal(urls.includes("https://parska.pl/open-mic"), true);
+  const failedUrls = entries
+    .filter((entry) => !new Set(failed).has(new URL(entry.url).pathname))
+    .map((entry) => entry.url);
+  assert.equal(failedUrls.includes("https://parska.pl/open-mic/czestochowa"), true);
+  assert.equal(failedUrls.includes("https://parska.pl/open-mic/katowice"), true);
+});
+
 test("sitemap lists the city URLs and still omits the form and filter queries", () => {
   const entries = buildSitemap([], []);
   const urls = entries.map((entry) => entry.url);
@@ -348,7 +461,16 @@ test("pages keep the approved copy, crawlable city links, and the existing contr
   assert.match(cityPage, /openMicCityFaqs/);
   assert.match(cityPage, /openMicCityFaqNote/);
   assert.match(cityPage, /name: "Open mic"/);
+  assert.match(cityPage, /revalidate = 1800/);
+  assert.match(cityPage, /openMicCityIsIndexable\(view\)/);
+  assert.match(cityPage, /index: false, follow: true/);
   assert.doesNotMatch(cityPage, /noindex/);
+
+  const sitemap = readFileSync(new URL("../app/sitemap.ts", import.meta.url), "utf8");
+  assert.match(sitemap, /revalidate = 3600/);
+  assert.match(sitemap, /getOpenMicCatalog\(now\)/);
+  assert.match(sitemap, /openMicCitySitemapOmissions\(catalog, now\)/);
+  assert.doesNotMatch(sitemap, /czestochowa|katowice/);
 
   assert.match(filters, /<CityCombobox/);
   assert.match(filters, /publicOpenMicHref/);

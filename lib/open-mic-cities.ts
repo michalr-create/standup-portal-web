@@ -1,7 +1,11 @@
 import { cityLandingByName, type CityLanding } from "./city-landings.ts";
 import {
+  buildOpenMicView,
+  emptyOpenMicFilters,
   openMicHref,
   parseOpenMicSearchParams,
+  type OpenMicCycle,
+  type OpenMicDate,
   type OpenMicFilters,
 } from "./open-mics.ts";
 import { slugify } from "./slugify.ts";
@@ -157,6 +161,43 @@ export function openMicCityByName(name: string): OpenMicCity | null {
   if (exact) return exact;
   const key = trimmed.toLocaleLowerCase("pl");
   return OPEN_MIC_CITIES.find((entry) => entry.name.toLocaleLowerCase("pl") === key) ?? null;
+}
+
+/**
+ * Whether `/open-mic/[miasto]` should be indexed.
+ * `view` is `buildOpenMicView` for that city (miasto only, same as the page).
+ * No public cycle and no upcoming date stays reachable and leaves the index.
+ * `null` is a failed catalog read: fail open and keep the page indexable.
+ */
+export function openMicCityIsIndexable(
+  view: { cycles: readonly unknown[]; dates: readonly unknown[] } | null,
+): boolean {
+  if (view == null) return true;
+  return view.cycles.length > 0 || view.dates.length > 0;
+}
+
+/**
+ * City paths to leave out of sitemap.xml.
+ * Same city filter as the page. A failed catalog returns none, so the
+ * sitemap keeps every city until the next successful read.
+ */
+export function openMicCitySitemapOmissions(
+  catalog: { ok: boolean; cycles: readonly OpenMicCycle[]; dates: readonly OpenMicDate[] },
+  now: Date,
+): string[] {
+  const omitted: string[] = [];
+  for (const city of OPEN_MIC_CITIES) {
+    const view = catalog.ok
+      ? buildOpenMicView(
+          catalog.cycles,
+          catalog.dates,
+          { ...emptyOpenMicFilters(), miasto: city.name },
+          now,
+        )
+      : null;
+    if (!openMicCityIsIndexable(view)) omitted.push(`/open-mic/${city.slug}`);
+  }
+  return omitted;
 }
 
 /** `/open-mic/Kraków` and any non-canonical spelling resolve to the slug. */
