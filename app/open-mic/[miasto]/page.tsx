@@ -9,6 +9,7 @@ import {
   openMicCityFaqNote,
   openMicCityFaqs,
   openMicCityHeading,
+  openMicCityIsIndexable,
   openMicCityTitle,
   resolveOpenMicCityParam,
 } from "@/lib/open-mic-cities";
@@ -42,6 +43,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description: view ? openMicCityDescription(city, view.cycles, view.dates, now) : null,
     fallbackDescription: openMicCityFallbackDescription(city),
     pathname: `/open-mic/${city.slug}`,
+    robots: openMicCityIsIndexable(view) ? undefined : { index: false, follow: true },
   });
 }
 
