@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { getCategoryBySlug, getLatestPerShow } from "@/lib/data";
+import Breadcrumbs from "@/app/components/Breadcrumbs";
 import FormatCard from "@/app/components/FormatCard";
+import JsonLd from "@/app/components/JsonLd";
 import { DEFAULT_GRID_CLASS } from "@/app/components/itemsBrowserLayout";
+import { sectionBreadcrumbGraph } from "@/lib/jsonld";
 import { contentMetadata } from "@/lib/seo";
 
 export const revalidate = 3600;
@@ -20,8 +23,11 @@ export default async function FormatyPage() {
   const shows = await getLatestPerShow(1);
 
   return (
-    <div className="band">
+    <>
+      <JsonLd data={sectionBreadcrumbGraph("Formaty", "/formaty")} />
+      <div className="band">
       <div className="max-w-6xl mx-auto">
+        <Breadcrumbs crumbs={[{ href: "/", label: "Start" }, { label: "Formaty" }]} />
         <header className="mb-4 md:mb-8">
           <div className="flex items-baseline gap-4 flex-wrap">
             <h1 className="font-black m-0 leading-none" style={{ fontSize: "clamp(32px, 4vw, 44px)", letterSpacing: "-.025em" }}>
@@ -50,6 +56,7 @@ export default async function FormatyPage() {
           </div>
         )}
       </div>
-    </div>
+      </div>
+    </>
   );
 }

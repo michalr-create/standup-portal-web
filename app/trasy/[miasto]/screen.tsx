@@ -8,6 +8,7 @@ import SectionHead from "@/app/components/SectionHead";
 import { getCityCalendarListing, getTrasyListing, trasyListingBucket } from "@/lib/data";
 import { cityTourDescription, cityTourListItems } from "@/lib/city-tour-copy";
 import { CITY_LANDINGS, cityLandingHref, cityLeadParagraphs, resolveCityParam } from "@/lib/city-landings";
+import { linkOpenMicCityPhrase } from "@/lib/city-open-mic-phrase";
 import { PUBLIC_LISTING_PAGE_SIZE, clampListingPage } from "@/lib/category-browse";
 import { listingCountLabel } from "@/lib/listing-count";
 import { getOpenMicCatalog } from "@/lib/open-mic-data";
@@ -184,6 +185,8 @@ export async function CityTourScreen({ miasto, raw }: { miasto: string; raw: Tra
     ? buildOpenMicView(catalog.cycles, catalog.dates, { ...OPEN_MIC_FILTERS, miasto: city.name }, now)
     : null;
   const openMicLanding = openMicCityByName(city.name);
+  const openMicPhraseHref = openMicLanding ? `/open-mic/${openMicLanding.slug}` : null;
+  const leadLinked = linkOpenMicCityPhrase(leadParagraphs, city.name, openMicPhraseHref);
   const openMicHrefForCity = openMicLanding
     ? `/open-mic/${openMicLanding.slug}`
     : openMicHref({ miasto: city.name });
@@ -219,13 +222,27 @@ export async function CityTourScreen({ miasto, raw }: { miasto: string; raw: Tra
               {`Stand-up ${city.inCity}`}
               <span className="dot-accent">.</span>
             </h1>
-            {leadParagraphs.map((paragraph) => (
+            {leadLinked.map((parts, index) => (
               <p
-                key={paragraph}
+                key={leadParagraphs[index]}
                 className="m-0 mt-4 max-w-2xl text-[15px] md:text-[17px]"
                 style={{ color: "var(--paper-dim)" }}
               >
-                {paragraph}
+                {parts.length === 1 && !parts[0]?.href
+                  ? parts[0]?.text
+                  : parts.map((part, partIndex) =>
+                      part.href ? (
+                        <a
+                          key={`${part.href}-${partIndex}`}
+                          href={part.href}
+                          className={`underline decoration-[var(--line-2)] underline-offset-4 hover:text-white hover:decoration-current ${focusRing}`}
+                        >
+                          {part.text}
+                        </a>
+                      ) : (
+                        <span key={partIndex}>{part.text}</span>
+                      ),
+                    )}
               </p>
             ))}
           </header>

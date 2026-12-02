@@ -70,12 +70,20 @@ export async function OpenMicRoute(raw: OpenMicSearch) {
           dates: view.dates,
           now,
           faqs: OPEN_MIC_FAQS,
+          breadcrumbs: [
+            { name: "Start", url: absoluteUrl("/") },
+            { name: "Open mic", url: pageUrl },
+          ],
         })}
       />
       <OpenMicScreen
         h1="Open mic stand-up w Polsce"
         intro={OPEN_MIC_INTRO}
         showCityLinks
+        breadcrumbs={[
+          { name: "Start", href: "/" },
+          { name: "Open mic", href: "/open-mic", current: true },
+        ]}
         faqs={OPEN_MIC_FAQS}
         showHomeCityRedirect
         filters={parsed.filters}

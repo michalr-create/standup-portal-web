@@ -2679,7 +2679,8 @@ export async function countUpcomingEventsForPerson(
 
 function upcomingDateFetchLimit(limit: number): number {
   if (!Number.isFinite(limit)) return UPCOMING_DATES_FETCH_LIMIT;
-  return Math.min(50, Math.max(1, Math.floor(limit)));
+  // The profile asks for the Trasy-count window so „Gra w miastach” is not cut off at the 3-row preview.
+  return Math.min(PROFILE_TOUR_COUNT_CAP, Math.max(1, Math.floor(limit)));
 }
 
 // Najbliższe terminy jednej osoby do krótkiej listy (profil i strona występu).

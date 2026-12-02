@@ -9,6 +9,7 @@ import ScrollRow from "@/app/components/ScrollRow";
 import SectionHead from "@/app/components/SectionHead";
 import HeartButton from "@/app/components/HeartButton";
 import { categoryBrowseHref } from "@/lib/category-browse";
+import { PROFILE_TOUR_COUNT_CAP } from "@/lib/events";
 import { buildProfileBlocks, profileCountLabel, profileVideoCount } from "@/lib/standuper-profile";
 import { notFound, permanentRedirect } from "next/navigation";
 import { portraitJsonLd, profileSameAs, resolvePersonPortrait } from "@/lib/person-portrait";
@@ -84,7 +85,7 @@ export default async function StanduperPage({ params }: Props) {
     getDefaultShowsForPerson(person.id),
     countUpcomingEventsForPerson(person.id, now),
     getPersonYouTubeUrls(person.id),
-    listUpcomingDatesForPerson(person.id, now),
+    listUpcomingDatesForPerson(person.id, now, PROFILE_TOUR_COUNT_CAP),
   ]);
 
   const blocks = buildProfileBlocks(items, defaultShows, {

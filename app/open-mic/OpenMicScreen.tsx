@@ -3,8 +3,9 @@ import Link from "next/link";
 import OpenMicCard from "./OpenMicCard";
 import OpenMicDates from "./OpenMicDates";
 import OpenMicFilters from "./OpenMicFilters";
-import { focusRing } from "./ui";
+import Breadcrumbs from "@/app/components/Breadcrumbs";
 import HomeCityRedirect from "@/app/components/HomeCityRedirect";
+import { cityLandingByName } from "@/lib/city-landings";
 import { OPEN_MIC_CITIES, openMicCityCountLabel, type OpenMicCity } from "@/lib/open-mic-cities";
 import {
   cyklLabel,
@@ -89,6 +90,7 @@ export default function OpenMicScreen({
   now: Date;
 }) {
   const filtered = hasActiveOpenMicFilters(filters);
+  const tour = city ? cityLandingByName(city.name) : null;
   const countLabel = !catalogOk
     ? "błąd wczytywania"
     : view.catalogCount === 0
@@ -103,26 +105,11 @@ export default function OpenMicScreen({
     <div className="band">
       <div className="mx-auto max-w-6xl">
         {breadcrumbs && breadcrumbs.length > 0 ? (
-          <nav
-            aria-label="Okruszki"
-            className="mono mb-5 text-xs uppercase"
-            style={{ color: "var(--paper-mute)", letterSpacing: ".16em" }}
-          >
-            {breadcrumbs.map((crumb, index) => (
-              <span key={crumb.href}>
-                {index > 0 ? <span aria-hidden="true">{" / "}</span> : null}
-                {crumb.current ? (
-                  <span aria-current="page" style={{ color: "var(--paper-dim)" }}>
-                    {crumb.name}
-                  </span>
-                ) : (
-                  <Link href={crumb.href} className={`hover:text-white ${focusRing}`}>
-                    {crumb.name}
-                  </Link>
-                )}
-              </span>
-            ))}
-          </nav>
+          <Breadcrumbs
+            crumbs={breadcrumbs.map((crumb) =>
+              crumb.current ? { label: crumb.name } : { label: crumb.name, href: crumb.href },
+            )}
+          />
         ) : null}
 
         <header className="mb-8 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
@@ -148,6 +135,14 @@ export default function OpenMicScreen({
                 {paragraph}
               </p>
             ))}
+            {city && tour ? (
+              <p className={`${leadClass} mt-4`} style={{ color: "var(--paper-dim)" }}>
+                {"Szukasz występów z biletami? "}
+                <a href={`/trasy/${tour.slug}`} className="underline underline-offset-4 hover:text-white">
+                  {`Kalendarz stand-upu ${city.inCity}`}
+                </a>
+              </p>
+            ) : null}
             {showCityLinks ? (
               <p className={`${leadClass} mt-4`} style={{ color: "var(--paper-dim)" }}>
                 {"Open miki w miastach: "}

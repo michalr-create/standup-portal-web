@@ -6,7 +6,8 @@ import UpcomingDatesList from "@/app/components/UpcomingDatesList";
 import EventPlanActions from "@/app/trasy/EventPlanActions";
 import EventPlansProvider from "@/app/trasy/EventPlansProvider";
 import { cityLandingByName } from "@/lib/city-landings";
-import { getPublicEventById, getSitemapEventIds, listUpcomingDatesForPersonSlugs } from "@/lib/data";
+import { getPublicEventById, getPublicSpecials, getSitemapEventIds, listUpcomingDatesForPersonSlugs } from "@/lib/data";
+import { eventSpecialLines, type EventSpecialLine } from "@/lib/event-specials";
 import {
   eventCrumbLabel,
   eventHeading,
@@ -157,14 +158,19 @@ export default async function WystepPage({ params }: Props) {
   const landing = cityLandingByName(event.city);
   const profileLinks = roster.filter((person) => standuperProfileHref(person.slug) && person.name.trim());
   const datesBySlug: Record<string, UpcomingDate[]> = {};
+  let specialLines: EventSpecialLine[] = [];
   if (profileLinks.length > 0) {
-    const fetched = await listUpcomingDatesForPersonSlugs(
-      profileLinks.map((person) => person.slug),
-      now,
-    );
+    const [fetched, specials] = await Promise.all([
+      listUpcomingDatesForPersonSlugs(
+        profileLinks.map((person) => person.slug),
+        now,
+      ),
+      getPublicSpecials(),
+    ]);
     for (const person of profileLinks) {
       datesBySlug[person.slug.trim()] = (fetched.get(person.slug.trim()) ?? []).map(upcomingDateFromTourEvent);
     }
+    specialLines = eventSpecialLines(profileLinks, specials, roster.length > 1);
   }
   const viewed = { excludeId: event.id, excludeOccurrenceKey: occurrenceKey(event) };
   const dateGroups = selectUpcomingDateGroups(profileLinks, datesBySlug, viewed);
@@ -422,6 +428,17 @@ export default async function WystepPage({ params }: Props) {
                       {`Więcej ${landing.inCity}`}
                     </Link>
                   )}
+                  {specialLines.map((line) => (
+                    <Link
+                      key={line.key}
+                      href={line.href}
+                      title={line.title}
+                      className={`inline-block max-w-full py-1 text-sm font-bold underline-offset-4 hover:underline line-clamp-2 ${focusRing}`}
+                      style={{ color: "var(--coral)" }}
+                    >
+                      {line.label}
+                    </Link>
+                  ))}
                 </div>
               )}
             </div>

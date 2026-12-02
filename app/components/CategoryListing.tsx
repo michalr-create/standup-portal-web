@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import Breadcrumbs, { type BreadcrumbCrumb } from "@/app/components/Breadcrumbs";
 import FilterableItemsBrowser from "@/app/components/FilterableItemsBrowser";
 import Pager from "@/app/components/Pager";
 import type { ItemsBrowserVariant } from "@/app/components/itemsBrowserLayout";
@@ -25,6 +26,7 @@ export default async function CategoryListing({
   variant,
   showCategoryBadge,
   searchParams,
+  crumbs,
 }: {
   slug: string;
   pathname: string;
@@ -33,6 +35,7 @@ export default async function CategoryListing({
   variant?: ItemsBrowserVariant;
   showCategoryBadge?: boolean;
   searchParams: Promise<CategoryBrowseSearch> | CategoryBrowseSearch;
+  crumbs?: readonly BreadcrumbCrumb[];
 }) {
   const params = await searchParams;
   const parsed = parseCategoryBrowseSearchParams(params, pathname);
@@ -62,6 +65,7 @@ export default async function CategoryListing({
   return (
     <div className="band">
       <div className="max-w-6xl mx-auto">
+        {crumbs && crumbs.length > 0 ? <Breadcrumbs crumbs={crumbs} /> : null}
         <header className="mb-8">
           <h1 className="font-black m-0 leading-none" style={{ fontSize: "clamp(32px, 4vw, 44px)", letterSpacing: "-.025em" }}>
             {title}<span className="dot-accent">.</span>
