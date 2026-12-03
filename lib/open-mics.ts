@@ -287,6 +287,22 @@ export function listedOpenMicDates(
     });
 }
 
+/** Soonest upcoming listed dates for one cycle. Same gate as listedOpenMicDates. */
+export function upcomingCycleDates(
+  dates: readonly OpenMicDate[],
+  cycleId: number,
+  now: Date,
+  limit = 3,
+): OpenMicDate[] {
+  return dates
+    .filter((date) => date.open_mic_id === cycleId && isListedOpenMicDate(date, now))
+    .sort((a, b) => {
+      const delta = Date.parse(a.starts_at) - Date.parse(b.starts_at);
+      return delta !== 0 ? delta : a.id - b.id;
+    })
+    .slice(0, limit);
+}
+
 function cycleMatchesCity(cycle: OpenMicCycle, dates: readonly OpenMicDate[], city: string): boolean {
   if (!city) return true;
   if (normCity(cycle.city) === city) return true;

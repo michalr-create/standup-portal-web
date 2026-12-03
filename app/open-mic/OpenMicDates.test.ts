@@ -37,6 +37,7 @@ function loadOpenMicDates(): (props: {
   const landingsPath = join(dir, "landings.cjs");
   const youtubePath = join(dir, "youtube.cjs");
   const uiPath = join(dir, "ui.cjs");
+  const headingPath = join(dir, "heading.cjs");
   const viewPath = join(dir, "dates.cjs");
 
   writeFileSync(
@@ -64,6 +65,7 @@ function loadOpenMicDates(): (props: {
       .replaceAll('require("./slugify.ts")', `require(${JSON.stringify(slugifyPath)})`),
   );
   writeFileSync(youtubePath, compile(readFileSync(new URL("../../lib/youtube.ts", import.meta.url), "utf8"), false));
+  writeFileSync(headingPath, compile(readFileSync(new URL("./openMicDateHeading.ts", import.meta.url), "utf8"), false));
   writeFileSync(
     uiPath,
     compile(readFileSync(new URL("./ui.tsx", import.meta.url), "utf8"), true)
@@ -75,6 +77,7 @@ function loadOpenMicDates(): (props: {
     .replaceAll('require("next/link")', `require(${JSON.stringify(linkPath)})`)
     .replaceAll('require("@/lib/city-landings")', `require(${JSON.stringify(landingsPath)})`)
     .replaceAll('require("@/lib/events")', `require(${JSON.stringify(eventsPath)})`)
+    .replaceAll('require("./openMicDateHeading")', `require(${JSON.stringify(headingPath)})`)
     .replaceAll('require("./ui")', `require(${JSON.stringify(uiPath)})`)
     .replaceAll('require("react/jsx-runtime")', `require(${JSON.stringify(jsxPath)})`)
     .replaceAll('require("react")', `require(${JSON.stringify(reactPath)})`);
@@ -109,6 +112,43 @@ function renderPlace(city: string, venue: string): string {
     }),
   );
 }
+
+test("the row heading is the cycle name and a different ticket title is a muted subtitle", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(OpenMicDates, {
+      dates: [
+        {
+          ...date("Warszawa", "Świetlica Wolności"),
+          id: 50,
+          open_mic_id: 3,
+          title: "Warsaw Stand-up",
+        },
+        {
+          ...date("Warszawa", "Klub OCZKI"),
+          id: 227,
+          open_mic_id: 4,
+          title: "Niedziela na wesoło",
+        },
+      ],
+      cycles: [
+        { id: 3, name: "Big Mic – Warsaw Stand-up" },
+        { id: 4, name: "Niedziela na wesoło" },
+      ],
+      now: NOW,
+      filtered: false,
+    }),
+  );
+
+  assert.match(
+    html,
+    /<h3 class="m-0 mt-1 font-black leading-tight" style="font-size:18px;letter-spacing:-.02em">Big Mic – Warsaw Stand-up<\/h3><p class="m-0 mt-1 text-sm" style="color:var\(--paper-dim\)">Warsaw Stand-up<\/p>/,
+  );
+  assert.match(
+    html,
+    /<h3 class="m-0 mt-1 font-black leading-tight" style="font-size:18px;letter-spacing:-.02em">Niedziela na wesoło<\/h3><p class="m-0 mt-1 text-sm" style="color:var\(--paper-dim\)"><a /,
+  );
+  assert.equal(html.split("Niedziela na wesoło").length - 1, 1);
+});
 
 test("a date city with a landing links to /trasy and a city without one stays text", () => {
   const warsaw = renderPlace("Warszawa", "Świetlica Wolności");
