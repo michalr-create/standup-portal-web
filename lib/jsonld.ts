@@ -548,3 +548,57 @@ export function cityPageGraph(name: string, pageUrl: string, listing?: CityPageL
     "@graph": graph,
   };
 }
+
+/**
+ * Weekend slice of a city calendar.
+ * Start → Trasy → city → Ten weekend (or "Weekend 15–17 stycznia").
+ * ItemList only when the page shows at least one show. No Event node.
+ */
+export function weekendPageGraph(input: {
+  cityName: string;
+  cityPath: string;
+  pagePath: string;
+  crumb: string;
+  listName: string;
+  listing?: CityPageListing | null;
+}): JsonLdNode {
+  const pageUrl = absoluteUrl(input.pagePath);
+  const graph: JsonLdNode[] = [
+    breadcrumbList([
+      { name: "Start", url: absoluteUrl("/") },
+      { name: "Trasy", url: absoluteUrl("/trasy") },
+      { name: input.cityName, url: absoluteUrl(input.cityPath) },
+      { name: input.crumb, url: pageUrl },
+    ]),
+  ];
+  const items = (input.listing?.items ?? [])
+    .flatMap((item) => {
+      const label = item.name.trim();
+      if (!Number.isInteger(item.id) || item.id <= 0 || !label) return [];
+      return [{ id: item.id, name: label }];
+    })
+    .slice(0, 24);
+  const total = input.listing?.total ?? 0;
+  if (total > 0 && items.length > 0) {
+    graph.push({
+      "@type": "ItemList",
+      name: input.listName,
+      url: pageUrl,
+      numberOfItems: Math.max(total, items.length),
+      itemListElement: items.map((item, index) => {
+        const url = absoluteUrl(`/wystep/${item.id}`);
+        return {
+          "@type": "ListItem",
+          position: index + 1,
+          name: item.name,
+          url,
+          item: url,
+        };
+      }),
+    });
+  }
+  return {
+    "@context": SCHEMA_CONTEXT,
+    "@graph": graph,
+  };
+}

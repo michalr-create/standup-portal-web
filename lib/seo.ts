@@ -1,5 +1,5 @@
 import type { Metadata, MetadataRoute } from "next";
-import { CITY_LANDINGS } from "./city-landings.ts";
+import { CITY_LANDINGS, cityLandingBySlug } from "./city-landings.ts";
 import { OPEN_MIC_CITIES } from "./open-mic-cities.ts";
 import { isPublicContentSlug, PUBLIC_SLUG } from "./slugify.ts";
 import { youtubePlayerUrl } from "./youtube.ts";
@@ -98,6 +98,12 @@ export type SitemapEntry = {
 };
 
 export type SitemapSpecial = {
+  slug: string;
+  lastModified?: string | null;
+};
+
+/** One indexable /trasy/{slug}/weekend URL. Empty horizons are omitted by the caller. */
+export type SitemapWeekendPage = {
   slug: string;
   lastModified?: string | null;
 };
@@ -488,6 +494,30 @@ function specialSitemapRows(specials: readonly (string | SitemapSpecial)[]): { p
   return rows;
 }
 
+function validSitemapLastModified(value: string | null | undefined): string | undefined {
+  const trimmed = value?.trim() ?? "";
+  if (!trimmed || Number.isNaN(Date.parse(trimmed))) return undefined;
+  return new Date(trimmed).toISOString();
+}
+
+function weekendSitemapRows(
+  pages: readonly SitemapWeekendPage[],
+): { pathname: string; lastModified?: string }[] {
+  const seen = new Set<string>();
+  const rows: { pathname: string; lastModified?: string }[] = [];
+  for (const page of pages) {
+    const slug = page.slug.trim().toLowerCase();
+    const city = cityLandingBySlug(slug);
+    if (!city || seen.has(city.slug)) continue;
+    seen.add(city.slug);
+    const pathname = `/trasy/${city.slug}/weekend`;
+    const lastModified = validSitemapLastModified(page.lastModified);
+    rows.push(lastModified ? { pathname, lastModified } : { pathname });
+  }
+  rows.sort((left, right) => left.pathname.localeCompare(right.pathname));
+  return rows;
+}
+
 function eventSitemapPaths(ids: readonly number[]): string[] {
   const seen = new Set<number>();
   const paths: string[] = [];
@@ -513,6 +543,7 @@ export function buildSitemap(
   showSlugs: readonly string[],
   specials: readonly (string | SitemapSpecial)[] = [],
   eventIds: readonly number[] = [],
+  weekendPages: readonly SitemapWeekendPage[] = [],
 ): SitemapEntry[] {
   const paths = [
     ...SITEMAP_STATIC_PATHS,
@@ -550,6 +581,17 @@ export function buildSitemap(
       url: absoluteUrl(pathname),
       changeFrequency: cadence.changeFrequency,
       priority: cadence.priority,
+    });
+  }
+  for (const row of weekendSitemapRows(weekendPages)) {
+    if (isBlockedSitemapPath(row.pathname) || seen.has(row.pathname)) continue;
+    seen.add(row.pathname);
+    const cadence = sitemapPriority(row.pathname);
+    entries.push({
+      url: absoluteUrl(row.pathname),
+      changeFrequency: cadence.changeFrequency,
+      priority: cadence.priority,
+      ...(row.lastModified ? { lastModified: row.lastModified } : {}),
     });
   }
   return entries;
