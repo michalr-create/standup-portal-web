@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cityLandingPath } from "@/lib/city-landings";
 import { formatEventWhen, formatRelativeWhen, terminLabel } from "@/lib/events";
 import type { OpenMicCycle, OpenMicDate } from "@/lib/open-mics";
+import { openMicDateHeading } from "./openMicDateHeading";
 import { ExternalAnchor, focusRing } from "./ui";
 
 function DatePlace({ city, venue }: { city: string | null; venue: string | null }) {
@@ -59,7 +60,7 @@ export default function OpenMicDates({
         <div className="flex flex-col gap-3">
           {dates.map((date) => {
             const cycle = date.open_mic_id == null ? undefined : byId.get(date.open_mic_id);
-            const title = date.title || cycle?.name || "Open mic";
+            const { heading, subtitle } = openMicDateHeading(cycle?.name, date.title);
             const relative = formatRelativeWhen(date.starts_at, now);
             return (
               <article
@@ -73,8 +74,13 @@ export default function OpenMicDates({
                     {relative ? ` · ${relative}` : ""}
                   </p>
                   <h3 className="m-0 mt-1 font-black leading-tight" style={{ fontSize: "18px", letterSpacing: "-.02em" }}>
-                    {title}
+                    {heading}
                   </h3>
+                  {subtitle && (
+                    <p className="m-0 mt-1 text-sm" style={{ color: "var(--paper-dim)" }}>
+                      {subtitle}
+                    </p>
+                  )}
                   <DatePlace city={date.city} venue={date.venue} />
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
