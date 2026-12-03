@@ -5,7 +5,7 @@ import { notFound, permanentRedirect, redirect } from "next/navigation";
 import JsonLd from "@/app/components/JsonLd";
 import Pager from "@/app/components/Pager";
 import SectionHead from "@/app/components/SectionHead";
-import { getCityCalendarListing, getTrasyListing, trasyListingBucket } from "@/lib/data";
+import { getCityCalendarListing, getCityWeekendEvents, getTrasyListing, trasyListingBucket } from "@/lib/data";
 import { cityTourDescription, cityTourListItems } from "@/lib/city-tour-copy";
 import { CITY_LANDINGS, cityLandingHref, cityLeadParagraphs, resolveCityParam } from "@/lib/city-landings";
 import { linkOpenMicCityPhrase } from "@/lib/city-open-mic-phrase";
@@ -29,6 +29,8 @@ import {
 } from "@/lib/events";
 import { cityPageGraph } from "@/lib/jsonld";
 import { absoluteUrl, contentMetadata } from "@/lib/seo";
+import { selectWeekend, weekendQueryBounds } from "@/lib/weekend";
+import { weekendCityLinkLine } from "@/lib/weekend-copy";
 import EventCard from "../EventCard";
 import EventPlansProvider from "../EventPlansProvider";
 import TrasyFilters from "../TrasyFilters";
@@ -145,14 +147,16 @@ export async function CityTourScreen({ miasto, raw }: { miasto: string; raw: Tra
   const city = resolved.city;
   const filters = { ...parsed.filters, miasto: city.name };
   const now = new Date();
+  const weekendBounds = weekendQueryBounds(now);
   const fullCalendar = parsed.page === 1 && !hasActiveTrasyFilters({ ...parsed.filters, miasto: "" });
-  const [listing, catalog] = await Promise.all([
+  const [listing, catalog, weekendEvents] = await Promise.all([
     fullCalendar
       ? getCityCalendarListing(city.name, trasyListingBucket(now))
       : getTrasyListing(filters, parsed.page, PUBLIC_LISTING_PAGE_SIZE, now, {
           nationalCatalog: false,
         }),
     getOpenMicCatalog(now),
+    getCityWeekendEvents(city.name, weekendBounds.start.toISOString(), weekendBounds.endExclusive.toISOString()),
   ]);
   if (listing.ok && filters.osoba && !listing.facets.people.some((person) => person.slug === filters.osoba)) {
     redirect(cityLandingHref(city.slug, { ...filters, osoba: "" }));
@@ -190,6 +194,9 @@ export async function CityTourScreen({ miasto, raw }: { miasto: string; raw: Tra
   const openMicHrefForCity = openMicLanding
     ? `/open-mic/${openMicLanding.slug}`
     : openMicHref({ miasto: city.name });
+  const weekendPick = weekendEvents.ok ? selectWeekend(now, weekendEvents.events) : null;
+  const weekendLink = weekendPick ? weekendCityLinkLine(city, weekendPick) : null;
+  const textLink = `underline decoration-[var(--line-2)] underline-offset-4 hover:text-white hover:decoration-current ${focusRing}`;
 
   return (
     <>
@@ -245,6 +252,14 @@ export async function CityTourScreen({ miasto, raw }: { miasto: string; raw: Tra
                     )}
               </p>
             ))}
+            {weekendLink ? (
+              <p className="m-0 mt-4 max-w-2xl text-[15px] md:text-[17px]" style={{ color: "var(--paper-dim)" }}>
+                {weekendLink.prefix ? <>{weekendLink.prefix} </> : null}
+                <Link href={weekendLink.href} className={textLink}>
+                  {weekendLink.label}
+                </Link>
+              </p>
+            ) : null}
           </header>
 
           {!listing.ok ? (

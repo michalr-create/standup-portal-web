@@ -2478,6 +2478,63 @@ export async function getSitemapEventIds(now = new Date()): Promise<number[]> {
   }
 }
 
+export type WeekendRangeListing = {
+  ok: boolean;
+  events: TourEvent[];
+};
+
+// Public shows in one city between two instants, including ones that already
+// started. The weekend page uses Friday 00:00 as the lower bound so a Saturday
+// still lists Friday. Statuses match the calendar: on_sale and sold_out.
+async function scanListedEventsInRange(cityName: string, startIso: string, endIso: string): Promise<TourEvent[] | null> {
+  const collected: TourEvent[] = [];
+  for (let page = 0; page < FACET_SCAN_CAP; page += 1) {
+    const offset = page * FACET_PAGE;
+    const { data, error } = await supabase
+      .from("events")
+      .select(UPCOMING_EVENT_COLUMNS)
+      .eq("city", cityName)
+      .gte("starts_at", startIso)
+      .lt("starts_at", endIso)
+      .in("status", [...LISTED_EVENT_STATUSES])
+      .order("starts_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(offset, offset + FACET_PAGE - 1);
+    if (error || !data) {
+      console.error("Błąd pobierania weekendu:", error);
+      return null;
+    }
+    const rows = data as unknown as EventRow[];
+    collected.push(...rowsToTourEvents(rows));
+    if (rows.length < FACET_PAGE) return mergeTourEvents(collected);
+  }
+  console.error("Błąd pobierania weekendu: za dużo terminów");
+  return null;
+}
+
+const cityWeekendEventsCached = unstable_cache(
+  async (cityName: string, startIso: string, endIso: string) => {
+    const events = await scanListedEventsInRange(cityName, startIso, endIso);
+    if (!events) throw new Error("weekend listing");
+    return events;
+  },
+  ["weekend-city-range-v1"],
+  { revalidate: SCHEDULE_REVALIDATE_SECONDS, tags: [CATALOG_CACHE_TAG] },
+);
+
+/** One city's public shows from Friday 00:00 through the horizon. `cache` dedupes metadata and the page. */
+export const getCityWeekendEvents = cache(
+  async (cityName: string, startIso: string, endIso: string): Promise<WeekendRangeListing> => {
+    try {
+      const events = await cityWeekendEventsCached(cityName, startIso, endIso);
+      return { ok: true, events };
+    } catch (error) {
+      console.error("Błąd pobierania weekendu:", error);
+      return { ok: false, events: [] };
+    }
+  },
+);
+
 function positiveIds(values: readonly unknown[]): number[] {
   const ids: number[] = [];
   const seen = new Set<number>();
