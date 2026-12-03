@@ -21,6 +21,7 @@ import {
   submissionFromForm,
   toOpenMicCycle,
   toOpenMicDate,
+  upcomingCycleDates,
   upcomingWarsawSlot,
   validateOpenMicSubmission,
   warsawWeekday,
@@ -165,6 +166,48 @@ test("filters combine city, weekday, and language; cancelled and unmatched dates
   assert.equal(none.cycles.length, 0);
   assert.equal(none.dates.length, 0);
   assert.equal(none.catalogCount, 4);
+});
+
+test("upcomingCycleDates returns at most three dates", () => {
+  const dates = [
+    date({ id: 1, starts_at: "2026-11-01T18:00:00.000Z" }),
+    date({ id: 2, starts_at: "2026-11-08T18:00:00.000Z" }),
+    date({ id: 3, starts_at: "2026-11-15T18:00:00.000Z" }),
+    date({ id: 4, starts_at: "2026-11-22T18:00:00.000Z" }),
+  ];
+  assert.deepEqual(upcomingCycleDates(dates, 1, NOW).map((item) => item.id), [1, 2, 3]);
+  assert.deepEqual(upcomingCycleDates(dates, 1, NOW, 3).map((item) => item.id), [1, 2, 3]);
+  assert.deepEqual(upcomingCycleDates(dates, 1, NOW, 1).map((item) => item.id), [1]);
+});
+
+test("upcomingCycleDates sorts soonest first and breaks ties by id", () => {
+  const dates = [
+    date({ id: 9, starts_at: "2026-11-15T18:00:00.000Z" }),
+    date({ id: 4, starts_at: "2026-11-08T18:00:00.000Z" }),
+    date({ id: 3, starts_at: "2026-11-08T18:00:00.000Z" }),
+    date({ id: 1, starts_at: "2026-11-20T18:00:00.000Z" }),
+  ];
+  assert.deepEqual(upcomingCycleDates(dates, 1, NOW).map((item) => item.id), [3, 4, 9]);
+});
+
+test("upcomingCycleDates excludes past dates", () => {
+  const dates = [
+    date({ id: 1, starts_at: "2026-10-01T18:00:00.000Z" }),
+    date({ id: 2, starts_at: "2026-11-01T18:00:00.000Z" }),
+    date({ id: 3, starts_at: "2026-10-30T11:59:59.000Z" }),
+    date({ id: 4, starts_at: "2026-11-08T18:00:00.000Z", status: "cancelled" }),
+  ];
+  assert.deepEqual(upcomingCycleDates(dates, 1, NOW).map((item) => item.id), [2]);
+});
+
+test("upcomingCycleDates excludes other cycles", () => {
+  const dates = [
+    date({ id: 1, open_mic_id: 2, starts_at: "2026-11-01T18:00:00.000Z" }),
+    date({ id: 2, open_mic_id: 1, starts_at: "2026-11-08T18:00:00.000Z" }),
+    date({ id: 3, open_mic_id: null, starts_at: "2026-11-02T18:00:00.000Z" }),
+  ];
+  assert.deepEqual(upcomingCycleDates(dates, 1, NOW).map((item) => item.id), [2]);
+  assert.deepEqual(upcomingCycleDates(dates, 2, NOW).map((item) => item.id), [1]);
 });
 
 test("sample catalog stays upcoming and drops cancelled plus unmatched dates", () => {

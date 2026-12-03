@@ -3,6 +3,7 @@ import { formatEventWhen, formatRelativeWhen } from "@/lib/events";
 import {
   languageBadge,
   mapsSearchHref,
+  upcomingCycleDates,
   type OpenMicCycle,
   type OpenMicDate,
 } from "@/lib/open-mics";
@@ -23,19 +24,17 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
 
 export default function OpenMicCard({
   cycle,
-  next,
+  dates,
   now,
 }: {
   cycle: OpenMicCycle;
-  next: OpenMicDate | null;
+  dates: readonly OpenMicDate[];
   now: Date;
 }) {
   const badge = languageBadge(cycle.language);
   const maps = mapsSearchHref(cycle);
-  const when = next ? formatEventWhen(next.starts_at) : null;
-  const relative = next ? formatRelativeWhen(next.starts_at, now) : null;
-  const soldOut = next?.status === "sold_out";
-  const ticket = next?.url ?? null;
+  const upcoming = upcomingCycleDates(dates, cycle.id, now);
+  const ticket = upcoming[0]?.url ?? null;
 
   return (
     <article
@@ -57,14 +56,6 @@ export default function OpenMicCard({
             style={{ color: "var(--paper)", border: "1px solid var(--line-2)", letterSpacing: ".06em" }}
           >
             do potwierdzenia
-          </span>
-        )}
-        {soldOut && (
-          <span
-            className="mono rounded-full px-2.5 py-1 text-xs font-bold uppercase"
-            style={{ color: "var(--paper-dim)", background: "var(--ink-4)", letterSpacing: ".06em" }}
-          >
-            Wyprzedane
           </span>
         )}
       </div>
@@ -95,13 +86,29 @@ export default function OpenMicCard({
 
         <Meta label="Kiedy">
           {cycle.recurrence_text && <p className="m-0">{cycle.recurrence_text}</p>}
-          {when && (
-            <p className="m-0 mt-1" style={{ color: "var(--paper-dim)" }}>
-              Najbliżej: {when}
-              {relative ? ` · ${relative}` : ""}
-            </p>
-          )}
-          {!cycle.recurrence_text && !when && <p className="m-0">Termin do potwierdzenia</p>}
+          {upcoming.map((item, index) => {
+            const when = formatEventWhen(item.starts_at);
+            const relative = formatRelativeWhen(item.starts_at, now);
+            return (
+              <p key={item.id} className="m-0 mt-1" style={{ color: "var(--paper-dim)" }}>
+                {index === 0 ? "Najbliżej: " : null}
+                {when}
+                {relative ? ` · ${relative}` : ""}
+                {item.status === "sold_out" && (
+                  <>
+                    {" "}
+                    <span
+                      className="mono rounded-full px-2.5 py-1 text-xs font-bold uppercase"
+                      style={{ color: "var(--paper-dim)", background: "var(--ink-4)", letterSpacing: ".06em" }}
+                    >
+                      Wyprzedane
+                    </span>
+                  </>
+                )}
+              </p>
+            );
+          })}
+          {!cycle.recurrence_text && upcoming.length === 0 && <p className="m-0">Termin do potwierdzenia</p>}
         </Meta>
 
         {(cycle.signup_info || cycle.signup_url) && (

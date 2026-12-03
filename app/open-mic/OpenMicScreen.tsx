@@ -10,7 +10,6 @@ import { OPEN_MIC_CITIES, openMicCityCountLabel, type OpenMicCity } from "@/lib/
 import {
   cyklLabel,
   hasActiveOpenMicFilters,
-  nextOpenMicDate,
   type OpenMicFilters as OpenMicFilterState,
   type OpenMicView,
 } from "@/lib/open-mics";
@@ -213,7 +212,7 @@ export default function OpenMicScreen({
         ) : (
           <div className="flex flex-col gap-3">
             {view.cycles.map((cycle) => (
-              <OpenMicCard key={cycle.id} cycle={cycle} next={nextOpenMicDate(cycle, view.dates)} now={now} />
+              <OpenMicCard key={cycle.id} cycle={cycle} dates={view.dates} now={now} />
             ))}
           </div>
         )}
