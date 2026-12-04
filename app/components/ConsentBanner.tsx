@@ -17,19 +17,14 @@ import {
   cancelWatchLaterConsent,
   commitConsentChoice,
   noteExternalConsentChange,
+  saveFunctionalForWatchLater,
+  watchLaterGrantVisible,
 } from "@/lib/watch-later-consent";
-
-const focusRing =
-  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--coral)]";
-
-const choiceButton =
-  `inline-flex min-h-11 flex-1 items-center justify-center rounded-full px-4 text-center text-sm font-black ${focusRing}`;
-
-const choiceStyle = {
-  color: "var(--paper)",
-  background: "transparent",
-  border: "1px solid var(--line-2)",
-} as const;
+import ConsentSettingsActions, {
+  consentChoiceButton as choiceButton,
+  consentChoiceStyle as choiceStyle,
+  consentFocusRing as focusRing,
+} from "./ConsentSettingsActions";
 
 type Layer = "hidden" | "notice" | "settings";
 
@@ -128,14 +123,16 @@ export default function ConsentBanner() {
   const [layer, setLayer] = useState<Layer>("hidden");
   const [ready, setReady] = useState(false);
   const [toggles, setToggles] = useState<Toggles>({ functional: false, analytics: false, embeds: false });
+  const [offerWatchLaterGrant, setOfferWatchLaterGrant] = useState(false);
 
   useEffect(() => {
     const stored = getConsent();
     setToggles(togglesFrom(stored));
     setLayer(stored ? "hidden" : "notice");
     setReady(true);
-    const onOpen = () => {
+    const onOpen = (event: Event) => {
       setToggles(togglesFrom(getConsent()));
+      setOfferWatchLaterGrant(watchLaterGrantVisible(event instanceof CustomEvent ? event.detail : undefined));
       setLayer("settings");
     };
     document.addEventListener(OPEN_CONSENT_EVENT, onOpen);
@@ -158,6 +155,7 @@ export default function ConsentBanner() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (layer === "settings") {
+        setOfferWatchLaterGrant(false);
         const stored = getConsent();
         if (stored) {
           cancelWatchLaterConsent();
@@ -182,6 +180,15 @@ export default function ConsentBanner() {
     commitConsentChoice(() => {
       saveConsent(toggles);
     });
+    setLayer("hidden");
+  };
+
+  // Stored categories only. This click does not tick the switches.
+  const grantFunctionalAndAdd = () => {
+    commitConsentChoice(() => {
+      saveFunctionalForWatchLater();
+    });
+    setOfferWatchLaterGrant(false);
     setLayer("hidden");
   };
 
@@ -240,7 +247,15 @@ export default function ConsentBanner() {
               >
                 Akceptuj wszystkie
               </button>
-              <button type="button" className={choiceButton} style={choiceStyle} onClick={() => setLayer("settings")}>
+              <button
+                type="button"
+                className={choiceButton}
+                style={choiceStyle}
+                onClick={() => {
+                  setOfferWatchLaterGrant(false);
+                  setLayer("settings");
+                }}
+              >
                 Ustawienia
               </button>
             </div>
@@ -288,11 +303,11 @@ export default function ConsentBanner() {
                 disabled
               />
             </div>
-            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-              <button type="button" className={choiceButton} style={choiceStyle} onClick={save}>
-                Zapisz wybór
-              </button>
-            </div>
+            <ConsentSettingsActions
+              showWatchLaterGrant={offerWatchLaterGrant}
+              onSave={save}
+              onGrant={grantFunctionalAndAdd}
+            />
           </>
         )}
       </section>

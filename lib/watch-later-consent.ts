@@ -1,4 +1,10 @@
-import { hasConsent, openConsentSettings } from "./consent.ts";
+import {
+  getConsent,
+  hasConsent,
+  openConsentSettings,
+  saveConsent,
+  type ConsentChoice,
+} from "./consent.ts";
 import type { LibraryLists } from "./library-sync.ts";
 
 /**
@@ -18,7 +24,33 @@ export function requestWatchLaterConsent(itemId: number): void {
   if (!Number.isSafeInteger(itemId) || itemId <= 0) return;
   pendingItemId = itemId;
   settle = null;
-  openConsentSettings();
+  openConsentSettings({ watchLater: true });
+}
+
+/**
+ * The settings panel shows "Włącz i dodaj do listy" only for the open that
+ * this click just dispatched, and only while that video is still pending.
+ * A later open from the footer, a heart, or "Ustawienia" does not qualify.
+ */
+export function watchLaterGrantVisible(detail: unknown): boolean {
+  if (!detail || typeof detail !== "object") return false;
+  return (detail as { watchLater?: unknown }).watchLater === true && pendingItemId != null;
+}
+
+/**
+ * Grant the functional category and leave every other category as stored
+ * (off when the visitor has no current choice). Does not read the panel switches.
+ */
+export function saveFunctionalForWatchLater(now = Date.now()): ConsentChoice {
+  const stored = getConsent(now);
+  return saveConsent(
+    {
+      functional: true,
+      analytics: stored?.analytics === true,
+      embeds: stored?.embeds === true,
+    },
+    now,
+  );
 }
 
 export function cancelWatchLaterConsent(): void {
