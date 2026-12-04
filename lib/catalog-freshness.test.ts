@@ -7,6 +7,7 @@ const STAMP: CatalogStamp = {
   items: { count: 10, approvedAt: "2026-11-29T12:00:00.000Z" },
   events: { count: 4, maxId: 80, createdAt: "2026-11-20T00:00:00.000Z" },
   people: { count: 3, maxId: 9 },
+  featuredAt: "2026-11-29T15:00:00.000Z",
 };
 
 test("the fingerprint changes when an approval, event, or person row changes", () => {
@@ -30,11 +31,31 @@ test("the fingerprint changes when an approval, event, or person row changes", (
   );
 });
 
+test("the fingerprint changes when featured_at changes and stays the same when nothing changes", () => {
+  const base = catalogFingerprint(STAMP);
+  assert.equal(catalogFingerprint({ ...STAMP, featuredAt: STAMP.featuredAt }), base);
+  assert.notEqual(
+    catalogFingerprint({ ...STAMP, featuredAt: "2026-12-04T18:00:00.000Z" }),
+    base,
+  );
+  assert.notEqual(catalogFingerprint({ ...STAMP, featuredAt: null }), base);
+});
+
 test("a missing cursor is seeded and an unchanged catalog is skipped", () => {
   const next = catalogFingerprint(STAMP);
   assert.equal(planCatalogRevalidate(null, next), "seed");
   assert.equal(planCatalogRevalidate(next, next), "skip");
   assert.equal(planCatalogRevalidate("items:0:", next), "refresh");
+});
+
+test("toggleFeatured invalidates the public catalog and still refreshes admin", () => {
+  const actions = readFileSync(new URL("../app/admin/actions.ts", import.meta.url), "utf8");
+  const start = actions.indexOf("export async function toggleFeatured");
+  assert.notEqual(start, -1);
+  const nextExport = actions.indexOf("\nexport async function ", start + 1);
+  const body = actions.slice(start, nextExport === -1 ? undefined : nextExport);
+  assert.match(body, /\.update\(\{ is_featured:[\s\S]*invalidatePublicCatalog\(\)/);
+  assert.match(body, /invalidatePublicCatalog\(\);\s*revalidatePath\("\/admin"\)/);
 });
 
 test("the catalog cron is authorized like the avatar cron and skips work when nothing changed", () => {
@@ -46,6 +67,11 @@ test("the catalog cron is authorized like the avatar cron and skips work when no
   assert.match(route, /planCatalogRevalidate/);
   assert.match(route, /invalidatePublicCatalog/);
   assert.match(route, /changed: false/);
+  assert.match(
+    route,
+    /\.select\("featured_at"\)\s*\.eq\("status", "approved"\)\s*\.is\("merged_into_id", null\)\s*\.eq\("is_featured", true\)\s*\.order\("featured_at", \{ ascending: false, nullsFirst: false \}\)/,
+  );
+  assert.match(route, /featuredAt: featuredRow\?\.featured_at/);
   assert.match(invalidate, /revalidateTag\(CATALOG_CACHE_TAG\)/);
   assert.match(invalidate, /revalidatePath\("\/", "layout"\)/);
   assert.match(invalidate, /revalidatePath\("\/sitemap\.xml"\)/);

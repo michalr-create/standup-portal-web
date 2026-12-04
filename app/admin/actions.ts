@@ -5,7 +5,7 @@ import { getAdminSupabase } from "@/lib/supabase-admin";
 import { requireAuth } from "@/lib/admin-auth";
 import { syncSpecialSlug } from "@/lib/ensure-special-slug";
 import { revalidatePath } from "next/cache";
-import { invalidateCatalogCache } from "@/lib/invalidate-catalog";
+import { invalidateCatalogCache, invalidatePublicCatalog } from "@/lib/invalidate-catalog";
 
 export async function bulkUpdateAndApprove(
   itemsWithTags: { id: number; tagIds: number[] }[],
@@ -385,12 +385,14 @@ export async function getItemsByStatus(status: string, search = "", page = 0, ca
 export async function toggleFeatured(itemId: number, isFeatured: boolean) {
   await requireAuth();
   const sb = getAdminSupabase();
+  let saved = false;
 
   if (!isFeatured) {
-    await sb
+    const { error } = await sb
       .from("content_items")
       .update({ is_featured: false, featured_at: null })
       .eq("id", itemId);
+    saved = !error;
   } else {
     const featuredAt = new Date().toISOString();
     const { data: existing } = await sb
@@ -410,10 +412,11 @@ export async function toggleFeatured(itemId: number, isFeatured: boolean) {
       HOME_FEATURED_LIMIT,
     );
 
-    await sb
+    const { error } = await sb
       .from("content_items")
       .update({ is_featured: true, featured_at: featuredAt })
       .eq("id", itemId);
+    saved = !error;
 
     if (dropIds.length > 0) {
       await sb
@@ -423,9 +426,10 @@ export async function toggleFeatured(itemId: number, isFeatured: boolean) {
     }
   }
 
-  invalidateCatalogCache();
+  if (!saved) return;
+
+  invalidatePublicCatalog();
   revalidatePath("/admin");
-  revalidatePath("/");
 }
 export async function getFeaturedItems(search = "", page = 0) {
   await requireAuth();

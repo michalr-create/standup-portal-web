@@ -1,13 +1,16 @@
 /**
  * One cheap snapshot of the public catalog. Content uses approved_at, which
- * is stamped when a row becomes public. Events and people have no update
- * timestamp, so a new or removed row shows up as count + max id (and, for
- * events, max created_at).
+ * is stamped when a row becomes public, plus the newest featured_at among
+ * approved, unmerged, featured rows (Polecane). Events and people have no
+ * update timestamp, so a new or removed row shows up as count + max id
+ * (and, for events, max created_at).
  */
 export type CatalogStamp = {
   items: { count: number; approvedAt: string | null };
   events: { count: number; maxId: number | null; createdAt: string | null };
   people: { count: number; maxId: number | null };
+  /** Max featured_at over approved rows with merged_into_id null and is_featured true. */
+  featuredAt: string | null;
 };
 
 export function catalogFingerprint(stamp: CatalogStamp): string {
@@ -15,6 +18,7 @@ export function catalogFingerprint(stamp: CatalogStamp): string {
     `items:${stamp.items.count}:${stamp.items.approvedAt ?? ""}`,
     `events:${stamp.events.count}:${stamp.events.maxId ?? ""}:${stamp.events.createdAt ?? ""}`,
     `people:${stamp.people.count}:${stamp.people.maxId ?? ""}`,
+    `featured:${stamp.featuredAt ?? ""}`,
   ].join("|");
 }
 
