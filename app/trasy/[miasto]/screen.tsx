@@ -229,6 +229,14 @@ export async function CityTourScreen({ miasto, raw }: { miasto: string; raw: Tra
               {`Stand-up ${city.inCity}`}
               <span className="dot-accent">.</span>
             </h1>
+            {weekendLink ? (
+              <p className="m-0 mt-4 max-w-2xl text-[15px] md:text-[17px]" style={{ color: "var(--paper-dim)" }}>
+                {weekendLink.prefix ? <>{weekendLink.prefix} </> : null}
+                <Link href={weekendLink.href} className={textLink}>
+                  {weekendLink.label}
+                </Link>
+              </p>
+            ) : null}
             {leadLinked.map((parts, index) => (
               <p
                 key={leadParagraphs[index]}
@@ -252,14 +260,6 @@ export async function CityTourScreen({ miasto, raw }: { miasto: string; raw: Tra
                     )}
               </p>
             ))}
-            {weekendLink ? (
-              <p className="m-0 mt-4 max-w-2xl text-[15px] md:text-[17px]" style={{ color: "var(--paper-dim)" }}>
-                {weekendLink.prefix ? <>{weekendLink.prefix} </> : null}
-                <Link href={weekendLink.href} className={textLink}>
-                  {weekendLink.label}
-                </Link>
-              </p>
-            ) : null}
           </header>
 
           {!listing.ok ? (

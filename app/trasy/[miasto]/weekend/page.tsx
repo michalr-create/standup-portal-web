@@ -10,7 +10,7 @@ import { getCityWeekendEvents } from "@/lib/data";
 import { groupEventsByMonth, terminLabel } from "@/lib/events";
 import { weekendPageGraph } from "@/lib/jsonld";
 import { openMicCityByName } from "@/lib/open-mic-cities";
-import { selectWeekend, weekendQueryBounds } from "@/lib/weekend";
+import { formatWeekendRange, selectWeekend, weekendQueryBounds } from "@/lib/weekend";
 import {
   weekendContentMetadata,
   weekendCrumb,
@@ -20,6 +20,7 @@ import {
 } from "@/lib/weekend-copy";
 import EventCard from "../../EventCard";
 import EventPlansProvider from "../../EventPlansProvider";
+import WeekendH1Text from "./WeekendH1Text";
 
 export const revalidate = 1800;
 
@@ -113,6 +114,7 @@ export default async function CityWeekendPage({ params }: { params: Promise<{ mi
       <div className="band">
         <div className="mx-auto max-w-6xl">
           <Breadcrumbs
+            lastItemClassName="whitespace-nowrap"
             crumbs={[
               { href: "/", label: "Start" },
               { href: "/trasy", label: "Trasy" },
@@ -125,7 +127,10 @@ export default async function CityWeekendPage({ params }: { params: Promise<{ mi
               className="m-0 font-black leading-none"
               style={{ fontSize: "clamp(28px, 4vw, 44px)", letterSpacing: "-.025em" }}
             >
-              {h1}
+              <WeekendH1Text
+                text={h1}
+                range={view.kind === "later" ? formatWeekendRange(view.window, false) : null}
+              />
               <span className="dot-accent">.</span>
             </h1>
             {intro ? (
