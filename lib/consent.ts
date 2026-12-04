@@ -143,7 +143,12 @@ export function rejectOptionalConsent(now = Date.now()): ConsentChoice {
   return saveConsent({ functional: false, analytics: false, embeds: false }, now);
 }
 
-export function openConsentSettings(): void {
+export type ConsentOpenDetail = {
+  /** Settings opened so a signed-out "Do obejrzenia" click can finish. */
+  watchLater?: boolean;
+};
+
+export function openConsentSettings(detail?: ConsentOpenDetail): void {
   if (typeof document === "undefined") return;
-  document.dispatchEvent(new Event(OPEN_CONSENT_EVENT));
+  document.dispatchEvent(new CustomEvent(OPEN_CONSENT_EVENT, { detail }));
 }

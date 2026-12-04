@@ -3,9 +3,11 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   CONSENT_CHANGED_EVENT,
+  CONSENT_STORAGE_KEY,
   OPEN_CONSENT_EVENT,
   acceptAllConsent,
   hasConsent,
+  openConsentSettings,
   rejectOptionalConsent,
   saveConsent,
 } from "./consent.ts";
@@ -17,7 +19,9 @@ import {
   commitConsentChoice,
   noteExternalConsentChange,
   requestWatchLaterConsent,
+  saveFunctionalForWatchLater,
   takeGrantedWatchLaterId,
+  watchLaterGrantVisible,
   watchLaterNeedsConsent,
 } from "./watch-later-consent.ts";
 
@@ -238,6 +242,84 @@ test("only the latest armed video is added when the visitor accepts", () => {
   });
 });
 
+test("Włącz i dodaj do listy sets functional, leaves analytics as stored, and adds the video", () => {
+  withBrowser((store) => {
+    saveConsent({ functional: false, analytics: true, embeds: false }, NOW);
+    const view = track(store, "banner-first");
+    requestWatchLaterConsent(21);
+
+    commitConsentChoice(() => {
+      saveFunctionalForWatchLater(NOW + 1000);
+    });
+
+    assert.equal(hasConsent("functional"), true);
+    assert.equal(hasConsent("analytics"), true);
+    assert.equal(hasConsent("embeds"), false);
+    assert.equal(hasConsent("marketing"), false);
+    const saved = JSON.parse(store.getItem(CONSENT_STORAGE_KEY) ?? "{}") as { marketing?: boolean };
+    assert.equal(saved.marketing, false);
+    assert.equal(view.pressed(21), true);
+    assert.deepEqual(readLibrary(store).later, [21]);
+
+    commitConsentChoice(() => {
+      saveFunctionalForWatchLater(NOW + 2000);
+    });
+    assert.deepEqual(view.lists().later, [21]);
+    assert.deepEqual(readLibrary(store).later, [21]);
+  });
+
+  withBrowser((store) => {
+    saveConsent({ functional: false, analytics: false, embeds: true }, NOW);
+    const view = track(store, "provider-first");
+    requestWatchLaterConsent(21);
+    commitConsentChoice(() => {
+      saveFunctionalForWatchLater(NOW + 1000);
+    });
+    assert.equal(hasConsent("functional"), true);
+    assert.equal(hasConsent("analytics"), false);
+    assert.equal(hasConsent("embeds"), true);
+    assert.equal(view.pressed(21), true);
+    assert.deepEqual(readLibrary(store).later, [21]);
+  });
+});
+
+test("Włącz i dodaj do listy leaves analytics and embeds off when nothing is stored", () => {
+  withBrowser((store) => {
+    const view = track(store, "banner-first");
+    requestWatchLaterConsent(21);
+    commitConsentChoice(() => {
+      saveFunctionalForWatchLater(NOW);
+    });
+    assert.equal(hasConsent("functional"), true);
+    assert.equal(hasConsent("analytics"), false);
+    assert.equal(hasConsent("embeds"), false);
+    assert.equal(hasConsent("marketing"), false);
+    assert.equal(view.pressed(21), true);
+    assert.deepEqual(readLibrary(store).later, [21]);
+  });
+});
+
+test("the grant button is offered only when settings open from a pending watch-later add", () => {
+  withBrowser(() => {
+    const details: unknown[] = [];
+    document.addEventListener(OPEN_CONSENT_EVENT, (event) => {
+      details.push(event instanceof CustomEvent ? event.detail : undefined);
+    });
+
+    openConsentSettings();
+    assert.equal(watchLaterGrantVisible(details.at(-1)), false);
+
+    requestWatchLaterConsent(9);
+    assert.equal(watchLaterGrantVisible(details.at(-1)), true);
+
+    openConsentSettings();
+    assert.equal(watchLaterGrantVisible(details.at(-1)), false);
+
+    cancelWatchLaterConsent();
+    assert.equal(watchLaterGrantVisible({ watchLater: true }), false);
+  });
+});
+
 test("the button, banner, and library wire the pending functional consent add", () => {
   const button = readFileSync(new URL("../app/components/WatchLaterButton.tsx", import.meta.url), "utf8");
   const banner = readFileSync(new URL("../app/components/ConsentBanner.tsx", import.meta.url), "utf8");
@@ -251,8 +333,27 @@ test("the button, banner, and library wire the pending functional consent add", 
   assert.match(banner, /commitConsentChoice\(\(\) => \{\s*acceptAllConsent\(\);/);
   assert.match(banner, /commitConsentChoice\(\(\) => \{\s*rejectOptionalConsent\(\);/);
   assert.match(banner, /commitConsentChoice\(\(\) => \{\s*saveConsent\(toggles\);/);
+  assert.match(banner, /commitConsentChoice\(\(\) => \{\s*saveFunctionalForWatchLater\(\);/);
+  assert.match(banner, /setOfferWatchLaterGrant\(watchLaterGrantVisible\(event instanceof CustomEvent \? event\.detail : undefined\)\)/);
+  assert.match(banner, /showWatchLaterGrant=\{offerWatchLaterGrant\}/);
+  assert.match(banner, /setOfferWatchLaterGrant\(false\);\s*setLayer\("settings"\)/);
+  assert.match(banner, /setToggles\(togglesFrom\(getConsent\(\)\)\)/);
+  assert.doesNotMatch(banner, /functional:\s*true/);
   assert.match(banner, /cancelWatchLaterConsent\(\)/);
   assert.match(banner, /noteExternalConsentChange\(\)/);
+
+  const actions = readFileSync(new URL("../app/components/ConsentSettingsActions.tsx", import.meta.url), "utf8");
+  assert.match(actions, /\{showWatchLaterGrant \? \([\s\S]*Włącz i dodaj do listy/);
+  assert.match(actions, /Zapisz wybór/);
+  assert.match(actions, /className=\{consentChoiceButton\}/);
+  assert.match(actions, /style=\{consentChoiceStyle\}/);
+
+  const cookies = readFileSync(new URL("../app/components/CookieSettingsButton.tsx", import.meta.url), "utf8");
+  const heart = readFileSync(new URL("../app/components/HeartButton.tsx", import.meta.url), "utf8");
+  assert.match(cookies, /openConsentSettings\(\)/);
+  assert.doesNotMatch(cookies, /watchLater/);
+  assert.match(heart, /openConsentSettings\(\)/);
+  assert.doesNotMatch(heart, /watchLater/);
 
   assert.match(provider, /const pendingId = takeGrantedWatchLaterId\(\)/);
   assert.match(provider, /commit\(applyWatchLaterConsent\(snapshotRef\.current, pendingId\)\)/);
