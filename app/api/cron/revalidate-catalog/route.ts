@@ -39,7 +39,7 @@ function first<T>(result: RowsResult<T>): T | null {
 async function readStamp(): Promise<CatalogStamp> {
   const sb = getAdminSupabase();
   const listed = [...LISTED_EVENT_STATUSES];
-  const [itemsCount, itemsMax, eventsCount, eventsId, eventsCreated, peopleCount, peopleId] = await Promise.all([
+  const [itemsCount, itemsMax, eventsCount, eventsId, eventsCreated, peopleCount, peopleId, featuredMax] = await Promise.all([
     sb.from("content_items").select("id", { count: "exact", head: true }).eq("status", "approved").is("merged_into_id", null),
     sb
       .from("content_items")
@@ -53,12 +53,21 @@ async function readStamp(): Promise<CatalogStamp> {
     sb.from("events").select("created_at").in("status", listed).order("created_at", { ascending: false }).limit(1),
     sb.from("people").select("id", { count: "exact", head: true }).eq("is_active", true),
     sb.from("people").select("id").eq("is_active", true).order("id", { ascending: false }).limit(1),
+    sb
+      .from("content_items")
+      .select("featured_at")
+      .eq("status", "approved")
+      .is("merged_into_id", null)
+      .eq("is_featured", true)
+      .order("featured_at", { ascending: false, nullsFirst: false })
+      .limit(1),
   ]);
 
   const itemRow = first(itemsMax as RowsResult<{ approved_at: string | null }>);
   const eventId = first(eventsId as RowsResult<{ id: number }>);
   const eventCreated = first(eventsCreated as RowsResult<{ created_at: string | null }>);
   const personId = first(peopleId as RowsResult<{ id: number }>);
+  const featuredRow = first(featuredMax as RowsResult<{ featured_at: string | null }>);
 
   return {
     items: {
@@ -74,6 +83,7 @@ async function readStamp(): Promise<CatalogStamp> {
       count: requiredCount(peopleCount as CountResult),
       maxId: personId?.id ?? null,
     },
+    featuredAt: featuredRow?.featured_at ?? null,
   };
 }
 
