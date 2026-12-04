@@ -13,6 +13,11 @@ import {
   saveConsent,
   type ConsentChoice,
 } from "@/lib/consent";
+import {
+  cancelWatchLaterConsent,
+  commitConsentChoice,
+  noteExternalConsentChange,
+} from "@/lib/watch-later-consent";
 
 const focusRing =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--coral)]";
@@ -142,6 +147,7 @@ export default function ConsentBanner() {
       const stored = getConsent();
       setToggles(togglesFrom(stored));
       if (stored) setLayer("hidden");
+      noteExternalConsentChange();
     };
     document.addEventListener(CONSENT_CHANGED_EVENT, sync);
     return () => document.removeEventListener(CONSENT_CHANGED_EVENT, sync);
@@ -154,13 +160,16 @@ export default function ConsentBanner() {
       if (layer === "settings") {
         const stored = getConsent();
         if (stored) {
+          cancelWatchLaterConsent();
           setLayer("hidden");
           return;
         }
         setLayer("notice");
         return;
       }
-      rejectOptionalConsent();
+      commitConsentChoice(() => {
+        rejectOptionalConsent();
+      });
       setLayer("hidden");
     };
     document.addEventListener("keydown", onKey);
@@ -170,7 +179,9 @@ export default function ConsentBanner() {
   if (!ready || layer === "hidden" || pathname.startsWith("/admin")) return null;
 
   const save = () => {
-    saveConsent(toggles);
+    commitConsentChoice(() => {
+      saveConsent(toggles);
+    });
     setLayer("hidden");
   };
 
@@ -208,7 +219,9 @@ export default function ConsentBanner() {
                 className={choiceButton}
                 style={choiceStyle}
                 onClick={() => {
-                  rejectOptionalConsent();
+                  commitConsentChoice(() => {
+                    rejectOptionalConsent();
+                  });
                   setLayer("hidden");
                 }}
               >
@@ -219,7 +232,9 @@ export default function ConsentBanner() {
                 className={choiceButton}
                 style={choiceStyle}
                 onClick={() => {
-                  acceptAllConsent();
+                  commitConsentChoice(() => {
+                    acceptAllConsent();
+                  });
                   setLayer("hidden");
                 }}
               >

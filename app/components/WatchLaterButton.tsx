@@ -1,6 +1,6 @@
 "use client";
 
-import { hasConsent, openConsentSettings } from "@/lib/consent";
+import { cancelWatchLaterConsent, requestWatchLaterConsent, watchLaterNeedsConsent } from "@/lib/watch-later-consent";
 import { useLibrary } from "./LibraryProvider";
 
 const focusRing =
@@ -34,10 +34,11 @@ export default function WatchLaterButton({
         event.preventDefault();
         event.stopPropagation();
         if (!library.ready) return;
-        if (!library.signedIn && !hasConsent("functional")) {
-          openConsentSettings();
+        if (watchLaterNeedsConsent(library.signedIn)) {
+          requestWatchLaterConsent(itemId);
           return;
         }
+        cancelWatchLaterConsent();
         library.toggleWatchLater(itemId);
       }}
       onPointerDown={(event) => event.stopPropagation()}

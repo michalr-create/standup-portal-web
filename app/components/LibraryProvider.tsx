@@ -28,6 +28,7 @@ import {
 } from "@/lib/library-sync";
 import { favoritePersonSlugs } from "@/lib/events";
 import { hasConsent, CONSENT_CHANGED_EVENT } from "@/lib/consent";
+import { applyWatchLaterConsent, takeGrantedWatchLaterId } from "@/lib/watch-later-consent";
 import {
   clearAccountLibrary,
   libraryOrEmpty,
@@ -241,16 +242,23 @@ export default function LibraryProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onConsent = () => {
-      if (signedInRef.current) return;
+      const pendingId = takeGrantedWatchLaterId();
+      if (signedInRef.current) {
+        if (pendingId == null || snapshotRef.current.later.includes(pendingId)) return;
+        const generation = ++mutationGen.current;
+        commit(applyWatchLaterConsent(snapshotRef.current, pendingId));
+        void setWatchLater(pendingId, true).then((result) => {
+          if (!result.ok) fail(result.error, generation);
+        });
+        return;
+      }
       const currentStore = browserStore();
-      if (!currentStore) return;
-      const next = hasConsent("functional") ? readLibrary(currentStore) : emptyLibrary();
-      snapshotRef.current = next;
-      setSnapshot(next);
+      const base = currentStore && hasConsent("functional") ? readLibrary(currentStore) : emptyLibrary();
+      commit(applyWatchLaterConsent(base, pendingId));
     };
     document.addEventListener(CONSENT_CHANGED_EVENT, onConsent);
     return () => document.removeEventListener(CONSENT_CHANGED_EVENT, onConsent);
-  }, []);
+  }, [commit, fail]);
 
   const toggleFavorite = useCallback((type: "person" | "show", slug: string) => {
     const clean = favoritePersonSlugs([slug])[0];
