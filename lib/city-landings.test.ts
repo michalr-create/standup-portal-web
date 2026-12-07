@@ -201,7 +201,8 @@ test("city landings keep approved descriptions and stable slugs", () => {
   assert.doesNotMatch(page, /Stand-up w \$\{city\.inCity\}/);
   assert.match(page, /Nie ma teraz ogłoszonych występów \$\{city\.inCity\}\./);
   assert.doesNotMatch(page, /występów w \$\{city\.inCity\}/);
-  assert.match(page, /Stand-up \$\{resolved\.city\.name\} \\u2014 terminy i bilety/);
+  assert.match(page, /cityTourDocumentTitle\(city, listing\.events\)/);
+  assert.doesNotMatch(page, /Stand-up \$\{resolved\.city\.name\} \\u2014 terminy i bilety/);
   assert.match(page, /max-w-2xl text-\[15px\] md:text-\[17px\]/);
   assert.match(page, /var\(--paper-dim\)/);
   assert.doesNotMatch(page, /\{lead\}/);
