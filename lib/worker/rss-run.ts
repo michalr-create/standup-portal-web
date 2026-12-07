@@ -61,12 +61,15 @@ async function paged(client: WorkerClient, build: (from: number, to: number) => 
   }
 }
 
-async function knownExternalIds(client: WorkerClient, sourceId: number, externalIds: string[]): Promise<Set<string>> {
+async function knownExternalIds(client: WorkerClient, externalIds: string[]): Promise<Set<string>> {
+  // All statuses, including rejected, and any source. The partial unique index
+  // ignores rejected rows, so this check is what stops a rejected video from
+  // being inserted again.
   const wanted = [...new Set(externalIds.filter(Boolean))];
   const found = new Set<string>();
   for (let offset = 0; offset < wanted.length; offset += 100) {
     const chunk = wanted.slice(offset, offset + 100);
-    const response = await client.from("content_items").select("external_id").eq("source_id", sourceId).in("external_id", chunk);
+    const response = await client.from("content_items").select("external_id").in("external_id", chunk);
     throwIfError(response.error);
     for (const row of response.data ?? []) {
       if (row.external_id) found.add(String(row.external_id));
@@ -232,7 +235,6 @@ export async function insertNewItems(input: {
   const needPatterns = rows.some((row) => needsShowPatterns(String(row.url || ""), row.duration_seconds as number | undefined));
   const context = input.context ?? (await loadIngestContext(client, needPatterns));
   const personLists: number[][] = [];
-  let approved = 0;
   for (const row of rows) {
     const decision = decideItem({
       url: String(row.url || ""),
@@ -244,7 +246,6 @@ export async function insertNewItems(input: {
     });
     log(formatDecisionLine(row.external_id, decision, typeof row.duration_seconds === "number" ? row.duration_seconds : null));
     if (decision.status === "approved") {
-      approved += 1;
       row.status = "approved";
       row.category_id = decision.categoryId ?? null;
       if (decision.contentType === "short") {
@@ -261,9 +262,14 @@ export async function insertNewItems(input: {
     personLists.push(tagged);
   }
 
-  const inserted = await client.from("content_items").insert(rows).select("id");
+  // ON CONFLICT DO NOTHING on the partial unique index
+  // content_items_external_id_not_rejected_key. PostgREST upsert cannot send the
+  // index predicate, so this goes through insert_rss_content_items. The function
+  // returns only rows that were inserted; a concurrent worker that stored the
+  // same external_id first makes this call return fewer rows.
+  const inserted = await client.rpc("insert_rss_content_items", { p_rows: rows });
   throwIfError(inserted.error);
-  const insertedItems = inserted.data ?? [];
+  const insertedItems = (inserted.data ?? []) as { id: number; external_id: string | null; status: string | null }[];
   const allPeople = [...new Set(personLists.flat())];
   if (allPeople.length && insertedItems.length) {
     const tags = await client.from("tags").select("id, person_id").eq("tag_type", "person").in("person_id", allPeople);
@@ -277,8 +283,12 @@ export async function insertNewItems(input: {
     }
     const contentTags: { content_item_id: number; tag_id: number }[] = [];
     const seen = new Set<string>();
-    insertedItems.forEach((item, index) => {
-      for (const personId of personLists[index] ?? []) {
+    const peopleByExternalId = new Map<string, number[]>();
+    rows.forEach((row, index) => {
+      peopleByExternalId.set(String(row.external_id), personLists[index] ?? []);
+    });
+    insertedItems.forEach((item) => {
+      for (const personId of peopleByExternalId.get(String(item.external_id)) ?? []) {
         for (const tagId of tagMap.get(personId) ?? []) {
           const key = `${item.id}:${tagId}`;
           if (seen.has(key)) continue;
@@ -292,7 +302,11 @@ export async function insertNewItems(input: {
       throwIfError(write.error);
     }
   }
-  return { inserted: rows.length, approved };
+  const insertedApproved = insertedItems.filter((item) => item.status === "approved").length;
+  if (insertedItems.length < rows.length) {
+    log(`   Pominieto ${rows.length - insertedItems.length} wpisow juz zapisanych (rownolegly przebieg)`);
+  }
+  return { inserted: insertedItems.length, approved: insertedApproved };
 }
 
 export async function runRssChunk(input: {
@@ -372,7 +386,7 @@ export async function runRssChunk(input: {
       cursor.sourceIndex = index + 1;
       continue;
     }
-    const known = await knownExternalIds(input.client, source.id, feedItems.map((item) => item.externalId));
+    const known = await knownExternalIds(input.client, feedItems.map((item) => item.externalId));
     const fresh = newFeedItems(feedItems, known);
     if (fresh.length) {
       try {
