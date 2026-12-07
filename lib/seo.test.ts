@@ -21,6 +21,7 @@ import {
   noindexMetadata,
   pageFromSearch,
   robotsPolicy,
+  personDocumentTitle,
   specialDocumentTitle,
   specialFallbackDescription,
   specialLastModified,
@@ -187,15 +188,22 @@ const SEO_OVERRIDE_EXPECTATIONS: Record<string, { title?: string; description: s
     generatedTitle: "Litości — odcinki i nagrania",
   },
   "/standuper/adam-gajda": {
+    title: "Adam Gajda — stand-up, Nadzieja polskiej wsi",
     description:
-      "Adam Gajda — polski stand-uper. Zobacz nagrania jego stand-upu, m.in. „Żółwik” z Festiwalu Komedii SZPAK, oraz występy w „Litości” i podcaście BITy.",
-    generatedTitle: "Adam Gajda — stand-up, nagrania i występy",
+      "Adam Gajda z Łaska, autor programu „Nadzieja polskiej wsi”. Na parska.pl są m.in. „Żółwik” z festiwalu SZPAK oraz występy w „Litości” i podcaście BITy.",
+    generatedTitle: "Adam Gajda — stand-up i nagrania",
   },
   "/standuper/bartosz-gajda": {
     title: "Bartosz Gajda — stand-up, programy i występy",
     description:
       "Bartosz Gajda — programy „Nie jestem frajerem” (2020), „Stand up dla 40-latka” (2024) i „Cienka czerwona linia” (2026). Nagrania i terminy występów na parska.",
-    generatedTitle: "Bartosz Gajda — stand-up, nagrania i występy",
+    generatedTitle: "Bartosz Gajda — stand-up, nagrania i terminy",
+  },
+  "/standuper/sebastian-rejent": {
+    title: "Sebastian Rejent — stand-up, Ku lepszej Polsce",
+    description:
+      "Sebastian Rejent jeździ z programem „Ku lepszej Polsce”. Na parska.pl nagrania „Voilà” (2022), „Optima Forma” (2023) i terminy, też z Kowalskim i Zalewskim.",
+    generatedTitle: "Sebastian Rejent — stand-up, nagrania i terminy",
   },
 };
 
@@ -256,11 +264,6 @@ test("hand-written SEO overrides are emitted exactly", () => {
   });
   assert.equal(zero.alternates?.canonical, "https://parska.pl/format/zero-presji?page=2");
 
-  const adamTitle = "Adam Gajda — stand-up, nagrania i występy";
-  const adam = withSeoCopyOverride("/standuper/adam-gajda", adamTitle, "Bio z bazy zostaje w JSON-LD.");
-  assert.equal(adam.title, adamTitle);
-  assert.equal("title" in (SEO_COPY_OVERRIDES["/standuper/adam-gajda"] ?? {}), false);
-
   const long = `${SEO_OVERRIDE_EXPECTATIONS["/format/litosci"]?.description} Drugie zdanie przekracza limit meta.`;
   assert.equal(long.length > 160, true);
   const kept = contentMetadata({
@@ -287,10 +290,143 @@ test("hand-written SEO overrides are emitted exactly", () => {
   assert.match(format, /preserveDescription: copy\.preserveDescription/);
   assert.match(format, /\{show\.description\}/);
   assert.match(profile, /withSeoCopyOverride\(/);
-  assert.match(profile, /`\$\{person\.name\} \\u2014 stand-up, nagrania i wyst\\u0119py`/);
+  assert.match(profile, /personDocumentTitle\(person\.name, upcomingCount\)/);
   assert.match(profile, /bio: person\.bio/);
   assert.match(profile, /\{person\.bio\}/);
   assert.match(qFormat, /return formatMetadata\(slug, pageFromSearch\(query\.page\)\)/);
+});
+
+test("personDocumentTitle names terminy only when upcoming events exist", () => {
+  const withDates = personDocumentTitle("Abelard Giza", 4);
+  const withoutDates = personDocumentTitle("Abelard Giza", 0);
+  assert.equal(withDates, "Abelard Giza \u2014 stand-up, nagrania i terminy");
+  assert.equal(withoutDates, "Abelard Giza \u2014 stand-up i nagrania");
+  assert.equal(personDocumentTitle("Sebastian Rejent", 1), "Sebastian Rejent \u2014 stand-up, nagrania i terminy");
+  assert.equal(personDocumentTitle("Adam Gajda", 0), "Adam Gajda \u2014 stand-up i nagrania");
+  for (const title of [withDates, withoutDates]) {
+    assert.equal(/\b20\d{2}\b/.test(title), false);
+    assert.equal(title.includes("parska."), false);
+    const meta = contentMetadata({
+      title,
+      description: "Opis z biogramu.",
+      fallbackDescription: "Nagrania.",
+      pathname: "/standuper/abelard-giza",
+      openGraphType: "profile",
+    });
+    const social = withSiteTitle(title);
+    assert.equal(absoluteTitle(meta.title), social);
+    assert.equal(meta.openGraph?.title, social);
+    assert.equal(meta.twitter?.title, social);
+    assert.equal(social.endsWith(" \u2014 parska."), true);
+    assert.equal(meta.alternates?.canonical, "https://parska.pl/standuper/abelard-giza");
+    assert.equal(meta.openGraph?.type, "profile");
+  }
+
+  const plain = withSeoCopyOverride("/standuper/abelard-giza", withoutDates, "Bio Abelarda zostaje opisem.");
+  assert.equal(plain.preserveDescription, false);
+  assert.equal(plain.title, withoutDates);
+  assert.equal(plain.description, "Bio Abelarda zostaje opisem.");
+
+  const profile = readFileSync(new URL("../app/standuper/[slug]/page.tsx", import.meta.url), "utf8");
+  const metaStart = profile.indexOf("export async function generateMetadata");
+  const pageStart = profile.indexOf("export default async function StanduperPage");
+  assert.ok(metaStart > 0 && pageStart > metaStart);
+  const metaFn = profile.slice(metaStart, pageStart);
+  assert.match(metaFn, /const now = new Date\(\)/);
+  assert.match(metaFn, /countUpcomingEventsForPerson\(person\.id, now\)/);
+  assert.match(metaFn, /personDocumentTitle\(person\.name, upcomingCount\)/);
+  assert.match(metaFn, /withSeoCopyOverride\(/);
+  assert.match(metaFn, /pathname: `\/standuper\/\$\{person\.slug\}`/);
+  assert.match(metaFn, /openGraphType: "profile"/);
+  assert.doesNotMatch(metaFn, /nagrania i wyst/);
+  assert.match(profile, /export const revalidate = 3600/);
+  assert.match(profile.slice(pageStart), /countUpcomingEventsForPerson\(person\.id, now\)/);
+  assert.match(profile.slice(pageStart), /\{person\.name\}<span className="dot-accent">\.<\/span>/);
+});
+
+test("Rejent and Adam Gajda overrides win, and Bartosz Gajda stays as written", () => {
+  const rejentTitle = "Sebastian Rejent \u2014 stand-up, Ku lepszej Polsce";
+  const rejentDescription =
+    "Sebastian Rejent je\u017adzi z programem \u201eKu lepszej Polsce\u201d. Na parska.pl nagrania \u201eVoil\u00e0\u201d (2022), \u201eOptima Forma\u201d (2023) i terminy, te\u017c z Kowalskim i Zalewskim.";
+  const adamTitle = "Adam Gajda \u2014 stand-up, Nadzieja polskiej wsi";
+  const adamDescription =
+    "Adam Gajda z \u0141aska, autor programu \u201eNadzieja polskiej wsi\u201d. Na parska.pl s\u0105 m.in. \u201e\u017b\u00f3\u0142wik\u201d z festiwalu SZPAK oraz wyst\u0119py w \u201eLito\u015bci\u201d i podca\u015bcie BITy.";
+  const bartoszTitle = "Bartosz Gajda \u2014 stand-up, programy i wyst\u0119py";
+  const bartoszDescription =
+    "Bartosz Gajda \u2014 programy \u201eNie jestem frajerem\u201d (2020), \u201eStand up dla 40-latka\u201d (2024) i \u201eCienka czerwona linia\u201d (2026). Nagrania i terminy wyst\u0119p\u00f3w na parska.";
+
+  assert.equal(rejentDescription.length, 156);
+  assert.equal(adamDescription.length, 151);
+  assert.equal(withSiteTitle(rejentTitle).length, 56);
+  assert.equal(withSiteTitle(adamTitle).length, 54);
+
+  const cases = [
+    {
+      pathname: "/standuper/sebastian-rejent",
+      title: rejentTitle,
+      description: rejentDescription,
+      generated: personDocumentTitle("Sebastian Rejent", 18),
+    },
+    {
+      pathname: "/standuper/adam-gajda",
+      title: adamTitle,
+      description: adamDescription,
+      generated: personDocumentTitle("Adam Gajda", 0),
+    },
+  ] as const;
+  for (const entry of cases) {
+    const override = SEO_COPY_OVERRIDES[entry.pathname];
+    assert.equal(override?.title, entry.title);
+    assert.equal(override?.description, entry.description);
+    assert.notEqual(entry.generated, entry.title);
+    const copy = withSeoCopyOverride(entry.pathname, entry.generated, "Bio z bazy nie wchodzi do meta.");
+    assert.equal(copy.preserveDescription, true);
+    assert.equal(copy.title, entry.title);
+    assert.equal(copy.description, entry.description);
+    const meta = contentMetadata({
+      title: copy.title,
+      description: copy.description,
+      fallbackDescription: "Fallback, kt\u00f3rego nie wolno u\u017cy\u0107.",
+      pathname: entry.pathname,
+      openGraphType: "profile",
+      preserveDescription: copy.preserveDescription,
+    });
+    const social = withSiteTitle(entry.title);
+    assert.equal(absoluteTitle(meta.title), social);
+    assert.equal(meta.openGraph?.title, social);
+    assert.equal(meta.twitter?.title, social);
+    assert.equal(meta.description, entry.description);
+    assert.equal(meta.openGraph?.description, entry.description);
+    assert.equal(meta.twitter?.description, entry.description);
+    assert.equal(meta.alternates?.canonical, `https://parska.pl${entry.pathname}`);
+    assert.equal((meta.description ?? "").length <= 160, true);
+  }
+
+  const bartosz = SEO_COPY_OVERRIDES["/standuper/bartosz-gajda"];
+  assert.equal(bartosz?.title, bartoszTitle);
+  assert.equal(bartosz?.description, bartoszDescription);
+  const bartoszGenerated = personDocumentTitle("Bartosz Gajda", 51);
+  const bartoszCopy = withSeoCopyOverride(
+    "/standuper/bartosz-gajda",
+    bartoszGenerated,
+    "Bio Bartosza nie zast\u0119puje r\u0119cznego opisu.",
+  );
+  assert.equal(bartoszCopy.title, bartoszTitle);
+  assert.equal(bartoszCopy.description, bartoszDescription);
+  assert.notEqual(bartoszCopy.title, bartoszGenerated);
+  const bartoszMeta = contentMetadata({
+    title: bartoszCopy.title,
+    description: bartoszCopy.description,
+    fallbackDescription: "fallback",
+    pathname: "/standuper/bartosz-gajda",
+    openGraphType: "profile",
+    preserveDescription: true,
+  });
+  const bartoszSocial = withSiteTitle(bartoszTitle);
+  assert.equal(bartoszSocial, "Bartosz Gajda \u2014 stand-up, programy i wyst\u0119py \u2014 parska.");
+  assert.equal(absoluteTitle(bartoszMeta.title), bartoszSocial);
+  assert.equal(bartoszMeta.openGraph?.title, bartoszSocial);
+  assert.equal(bartoszMeta.twitter?.title, bartoszSocial);
 });
 
 test("public metadata is unique, canonical, and branded once", () => {

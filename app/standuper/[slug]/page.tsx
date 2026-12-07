@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getAllPeople, getPersonBySlug, getItemsByPersonSlug, getDefaultShowsForPerson, countUpcomingEventsForPerson, getPersonYouTubeUrls, listUpcomingDatesForPerson } from "@/lib/data";
-import { contentMetadata, withSeoCopyOverride } from "@/lib/seo";
+import { contentMetadata, personDocumentTitle, withSeoCopyOverride } from "@/lib/seo";
 import JsonLd from "@/app/components/JsonLd";
 import { personPageGraph } from "@/lib/jsonld";
 import FormatCard from "@/app/components/FormatCard";
@@ -51,10 +51,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     await redirectLegacyPerson(slug);
     notFound();
   }
+  const now = new Date();
+  const upcomingCount = await countUpcomingEventsForPerson(person.id, now);
   const portrait = resolvePersonPortrait(person);
   const copy = withSeoCopyOverride(
     `/standuper/${person.slug}`,
-    `${person.name} \u2014 stand-up, nagrania i wyst\u0119py`,
+    personDocumentTitle(person.name, upcomingCount),
     person.bio,
   );
   return contentMetadata({
