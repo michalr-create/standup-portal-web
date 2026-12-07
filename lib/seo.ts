@@ -209,13 +209,19 @@ export const SEO_COPY_OVERRIDES: Readonly<Record<string, SeoCopyOverride>> = {
       "„Litości” — improwizowany stand-up na żywo, z publicznością. Regularnie grają Łukasz Wolski, Krzysztof Kasparek i Tomek Machnicki. Odcinki z lat 2023–2026.",
   },
   "/standuper/adam-gajda": {
+    title: "Adam Gajda — stand-up, Nadzieja polskiej wsi",
     description:
-      "Adam Gajda — polski stand-uper. Zobacz nagrania jego stand-upu, m.in. „Żółwik” z Festiwalu Komedii SZPAK, oraz występy w „Litości” i podcaście BITy.",
+      "Adam Gajda z Łaska, autor programu „Nadzieja polskiej wsi”. Na parska.pl są m.in. „Żółwik” z festiwalu SZPAK oraz występy w „Litości” i podcaście BITy.",
   },
   "/standuper/bartosz-gajda": {
     title: "Bartosz Gajda — stand-up, programy i występy",
     description:
       "Bartosz Gajda — programy „Nie jestem frajerem” (2020), „Stand up dla 40-latka” (2024) i „Cienka czerwona linia” (2026). Nagrania i terminy występów na parska.",
+  },
+  "/standuper/sebastian-rejent": {
+    title: "Sebastian Rejent — stand-up, Ku lepszej Polsce",
+    description:
+      "Sebastian Rejent jeździ z programem „Ku lepszej Polsce”. Na parska.pl nagrania „Voilà” (2022), „Optima Forma” (2023) i terminy, też z Kowalskim i Zalewskim.",
   },
 };
 
@@ -416,6 +422,18 @@ function titleMentionsPerson(title: string, name: string): boolean {
   const person = name.trim().toLowerCase();
   if (!person) return false;
   return title.toLowerCase().includes(person);
+}
+
+/**
+ * Profile document title without the layout's " — parska." suffix.
+ * `upcomingCount` is the same figure as the profile tour: `countUpcomingEventsForPerson`
+ * (cancelled dates omitted, only dates from now). A positive count says terminy;
+ * zero does not. The generic template names no year and no program — those stay
+ * in `SEO_COPY_OVERRIDES`, which replace this title when a pathname sets one.
+ */
+export function personDocumentTitle(name: string, upcomingCount: number): string {
+  const tail = upcomingCount > 0 ? "stand-up, nagrania i terminy" : "stand-up i nagrania";
+  return `${name} \u2014 ${tail}`;
 }
 
 /** Document title without the layout's " — parska." suffix. */
