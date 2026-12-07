@@ -6,7 +6,7 @@ import JsonLd from "@/app/components/JsonLd";
 import Pager from "@/app/components/Pager";
 import SectionHead from "@/app/components/SectionHead";
 import { getCityCalendarListing, getCityWeekendEvents, getTrasyListing, trasyListingBucket } from "@/lib/data";
-import { cityTourDescription, cityTourListItems } from "@/lib/city-tour-copy";
+import { cityTourDescription, cityTourDocumentTitle, cityTourListItems } from "@/lib/city-tour-copy";
 import { CITY_LANDINGS, cityLandingHref, cityLeadParagraphs, resolveCityParam } from "@/lib/city-landings";
 import { linkOpenMicCityPhrase } from "@/lib/city-open-mic-phrase";
 import { PUBLIC_LISTING_PAGE_SIZE, clampListingPage } from "@/lib/category-browse";
@@ -120,7 +120,7 @@ export async function cityTourMetadata(miasto: string, raw: TrasySearch): Promis
   const listing = await getCityCalendarListing(city.name, trasyListingBucket(new Date()));
   const description = listing.ok ? cityTourDescription(city, listing.events, listing.total) : null;
   return contentMetadata({
-    title: `Stand-up ${resolved.city.name} \u2014 terminy i bilety`,
+    title: cityTourDocumentTitle(city, listing.events),
     description,
     fallbackDescription: `Nadchodzące występy stand-up: ${resolved.city.name}. Terminy i linki do biletów.`,
     pathname: `/trasy/${resolved.city.slug}`,

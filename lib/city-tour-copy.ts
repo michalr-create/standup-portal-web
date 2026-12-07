@@ -1,17 +1,20 @@
 import { PUBLIC_LISTING_PAGE_SIZE } from "./category-browse.ts";
 import { eventSchemaName, joinPerformerNames } from "./event-seo.ts";
 import { formatEventDate } from "./events.ts";
-import { listingCountLabel, type CountWord } from "./listing-count.ts";
 import { clipDescription } from "./seo.ts";
 
 /**
  * Meta description for /trasy/{miasto}.
  * Facts come from the unfiltered upcoming calendar (page 1), not from URL filters.
  * The visible lead stays the approved paragraphs. This text is only for meta tags.
+ *
+ * The show count is local on purpose. `listingCountLabel` still treats 21/31/41
+ * like 1, and the visible counters on the page must keep that. This snippet uses
+ * 1 występ, 2–4/22–24 występy, and 21/25/11 występów.
  */
 
-const SHOW_WORD: CountWord = { one: "wyst\u0119p", few: "wyst\u0119py", many: "wyst\u0119p\u00f3w" };
-const META_TARGET = 155;
+const DESCRIPTION_MAX = 160;
+const WARSAW_TZ = "Europe/Warsaw";
 
 export type CityCopyPerson = {
   name: string;
@@ -45,15 +48,26 @@ function foldName(value: string): string {
   return clean(value).toLocaleLowerCase("pl");
 }
 
+/** 1 występ, 2–4 and 22–24 występy, otherwise występów (including 21, 31, 11). */
+function showNoun(count: number): string {
+  const abs = Math.abs(Math.trunc(Number.isFinite(count) ? count : 0));
+  if (abs === 1) return "wyst\u0119p";
+  const mod10 = abs % 10;
+  const mod100 = abs % 100;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "wyst\u0119py";
+  return "wyst\u0119p\u00f3w";
+}
+
 function showCount(total: number): string {
-  return listingCountLabel({
-    catalogTotal: total,
-    shown: total,
-    inView: total,
-    word: SHOW_WORD,
-    filtered: false,
-    server: true,
-  });
+  return `${total} ${showNoun(total)}`;
+}
+
+/** Calendar year of an event instant in Europe/Warsaw. Not the server's local year. */
+function warsawYear(iso: string): number | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const year = Number(new Intl.DateTimeFormat("en-US", { timeZone: WARSAW_TZ, year: "numeric" }).format(date));
+  return Number.isInteger(year) ? year : null;
 }
 
 function billedNames(event: CityCopyEvent): BilledName[] {
@@ -99,8 +113,8 @@ function emptyCalendar(city: CityCopyLanding): string {
   );
 }
 
-function coreSentence(cityName: string, count: string, date: string, label: string): string {
-  const first = `Stand-up ${cityName}: ${count}, bilety.`;
+function coreSentence(cityPhrase: string, count: string, date: string, label: string): string {
+  const first = `Stand-up ${cityPhrase}: ${count}, bilety.`;
   const second = label ? `Najbli\u017cszy: ${date}, ${label}.` : `Najbli\u017cszy: ${date}.`;
   return `${first} ${second}`;
 }
@@ -123,38 +137,78 @@ function nearestLabelOptions(names: readonly string[], fallback: string | null):
   return [...new Set(options)];
 }
 
-function pickCore(cityName: string, count: string, date: string, labels: readonly string[]): string {
-  let underHard: string | null = null;
+function pickCore(cityPhrase: string, count: string, date: string, labels: readonly string[]): string {
   for (const label of labels) {
     if (!label) continue;
-    const text = coreSentence(cityName, count, date, label);
-    if (text.length <= META_TARGET) return text;
-    if (text.length <= 160 && underHard == null) underHard = text;
+    const text = coreSentence(cityPhrase, count, date, label);
+    if (text.length <= DESCRIPTION_MAX) return text;
   }
-  return underHard ?? coreSentence(cityName, count, date, "");
+  return coreSentence(cityPhrase, count, date, "");
 }
 
 function withAlsoPlaying(core: string, extras: readonly string[]): string {
-  if (core.length > META_TARGET || extras.length === 0) return core;
+  if (core.length > DESCRIPTION_MAX || extras.length === 0) return core;
   const attempts = extras.length >= 2 ? [extras.slice(0, 2), extras.slice(0, 1)] : [extras.slice(0, 1)];
   for (const names of attempts) {
     const text = `${core} ${alsoSentence(names)}`;
-    if (text.length <= META_TARGET) return text;
+    if (text.length <= DESCRIPTION_MAX) return text;
   }
   return core;
 }
 
 /**
- * Closed description, usually \u2264155 characters.
- * Sentence one is the count and "bilety"; sentence two is the next date and bill.
+ * Swap in "bilety i terminy" only when the "bilety" sentences already fit with those words.
+ * A name or "Graj\u0105 te\u017c \u2026" is shortened only to keep the "bilety" text within 160,
+ * never to make room for "i terminy".
+ */
+function withTicketDates(description: string): string {
+  const marker = ", bilety.";
+  const at = description.indexOf(marker);
+  if (at < 0) return description;
+  const expanded = `${description.slice(0, at)}, bilety i terminy.${description.slice(at + marker.length)}`;
+  return expanded.length <= DESCRIPTION_MAX ? expanded : description;
+}
+
+function upcomingEvents(events: readonly CityCopyEvent[]): CityCopyEvent[] {
+  return byDate(events).filter((event) => formatEventDate(event.starts_at));
+}
+
+/**
+ * Document title without the " \u2014 parska." suffix.
+ * Years are the Europe/Warsaw calendar years of the upcoming events passed in,
+ * the same list the description uses. Nothing here reads the current date:
+ * one cached render must not flip the year by itself.
+ * One distinct year is "2026". Two or more are "min\u2013max" with an en dash.
+ * An empty list omits the year.
+ */
+export function cityTourDocumentTitle(city: CityCopyLanding, events: readonly CityCopyEvent[]): string {
+  const base = `Stand-up ${city.inCity} \u2014 bilety i terminy`;
+  const years = new Set<number>();
+  for (const event of upcomingEvents(events)) {
+    const year = warsawYear(event.starts_at);
+    if (year != null) years.add(year);
+  }
+  const sorted = [...years].sort((left, right) => left - right);
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  if (first == null || last == null) return base;
+  if (first === last) return `${base} ${first}`;
+  return `${base} ${first}\u2013${last}`;
+}
+
+/**
+ * Closed description of at most 160 characters.
+ * Sentence one is the locative city, the count, and tickets.
+ * Sentence two is the next date and bill.
  * "Graj\u0105 te\u017c \u2026" is added only while unique later names still fit.
+ * An empty calendar keeps the locative sentence and does not add a year.
  */
 export function cityTourDescription(
   city: CityCopyLanding,
   events: readonly CityCopyEvent[],
   total: number,
 ): string {
-  const upcoming = byDate(events).filter((event) => formatEventDate(event.starts_at));
+  const upcoming = upcomingEvents(events);
   const count = Number.isFinite(total) && total > 0 ? Math.floor(total) : upcoming.length;
   const nearest = upcoming[0];
   if (count <= 0 || !nearest) return emptyCalendar(city);
@@ -163,7 +217,7 @@ export function cityTourDescription(
   const people = billedNames(nearest);
   const names = people.map((person) => person.name);
   const fallback = names.length > 0 ? null : titleFallback(nearest);
-  const core = pickCore(city.name, showCount(count), date, nearestLabelOptions(names, fallback));
+  const core = pickCore(city.inCity, showCount(count), date, nearestLabelOptions(names, fallback));
 
   const usedKeys = new Set(people.map((person) => person.key));
   const usedNames = new Set(names.map((name) => foldName(name)));
@@ -181,7 +235,7 @@ export function cityTourDescription(
     if (extras.length === 2) break;
   }
 
-  return clipDescription(withAlsoPlaying(core, extras), "");
+  return withTicketDates(clipDescription(withAlsoPlaying(core, extras), "", DESCRIPTION_MAX));
 }
 
 /** Readable bill, or the SEO-27 title when the row has no people. */
