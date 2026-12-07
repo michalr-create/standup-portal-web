@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { odcinekLabel } from "./view-count.ts";
 import {
   HOME_DESCRIPTION,
   HOME_TITLE,
@@ -11,9 +12,11 @@ import {
   SITEMAP_STATIC_PATHS,
   absoluteUrl,
   buildSitemap,
+  applyFormatEpisodeCount,
   clipDescription,
   contentMetadata,
   fixBrokenDiacritics,
+  FORMAT_EPISODE_COUNT_TOKEN,
   SEO_COPY_OVERRIDES,
   withSeoCopyOverride,
   isBlockedSitemapPath,
@@ -167,24 +170,30 @@ test("clipDescription extends a short profile bio into the next sentence", () =>
   assert.equal(abbreviatedClip.length <= 160, true);
 });
 
+/** Listing totals from the format page on 7.12.2026. The copy reads this number, it does not store it. */
+const FORMAT_LISTING_TOTAL: Record<string, number> = {
+  "/format/zero-presji": 31,
+  "/format/masz-minute": 43,
+};
+
 const SEO_OVERRIDE_EXPECTATIONS: Record<string, { title?: string; description: string; generatedTitle: string }> = {
   "/format/zero-presji": {
-    title: "Zero Presji Show — odcinki stand-up",
+    title: "Zero Presji Show — odcinki stand-up, goście",
     description:
-      "Zero Presji Show — odcinki stand-up z gośćmi. Prowadzą Kacper Ruciński, Czarek Sikora i Wojciech Tremiszewski; nagrania z lat 2025–2026 oglądaj na parska.",
-    generatedTitle: "Zero Presji Show — odcinki i nagrania",
+      "Wszystkie odcinki Zero Presji Show: stand-up z gośćmi na żywo. Prowadzą Kacper Ruciński, Czarek Sikora i Wojciech Tremiszewski. 31 odcinków z lat 2025–2026.",
+    generatedTitle: "Zero Presji Show — odcinki, goście",
   },
   "/format/masz-minute": {
-    title: "Masz minutę — program komediowy, odcinki",
+    title: "Masz minutę — odcinki stand-up, goście",
     description:
-      "„Masz minutę” to program komediowy z gośćmi. Grają Adam Sobaniec, Łukasz Kowalski, Mieszko Minkiewicz i Sebastian Rejent. Odcinki z lat 2023–2026 na parska.",
-    generatedTitle: "Masz minutę — odcinki i nagrania",
+      "Masz minutę: wszystkie odcinki stand-up z gośćmi, także sezon 4. Adam Sobaniec, Łukasz Kowalski, Mieszko Minkiewicz i Sebastian Rejent. 43 odcinki (2023–2026).",
+    generatedTitle: "Masz minutę — odcinki, goście",
   },
   "/format/litosci": {
     title: "Litości — improwizowany stand-up, odcinki",
     description:
       "„Litości” — improwizowany stand-up na żywo, z publicznością. Regularnie grają Łukasz Wolski, Krzysztof Kasparek i Tomek Machnicki. Odcinki z lat 2023–2026.",
-    generatedTitle: "Litości — odcinki i nagrania",
+    generatedTitle: "Litości — odcinki, goście",
   },
   "/standuper/adam-gajda": {
     description:
@@ -211,15 +220,27 @@ test("hand-written SEO overrides are emitted exactly", () => {
   for (const [pathname, expected] of Object.entries(SEO_OVERRIDE_EXPECTATIONS)) {
     const override = SEO_COPY_OVERRIDES[pathname];
     assert.ok(override, pathname);
-    assert.equal(override.description, expected.description);
     assert.equal(override.title, expected.title);
+    const listingTotal = FORMAT_LISTING_TOTAL[pathname] ?? null;
+    const emitted = applyFormatEpisodeCount(override.description, listingTotal);
+    assert.equal(emitted, expected.description);
+    assert.equal(emitted.length <= 160, true);
+    assert.equal(emitted.includes(FORMAT_EPISODE_COUNT_TOKEN), false);
+    if (listingTotal != null) {
+      assert.equal(override.description.includes(FORMAT_EPISODE_COUNT_TOKEN), true);
+      assert.equal(override.description.includes(String(listingTotal)), false);
+      assert.equal(emitted.includes(`${listingTotal} odcink`), true);
+    } else {
+      assert.equal(override.description, expected.description);
+      assert.equal(override.description.includes(FORMAT_EPISODE_COUNT_TOKEN), false);
+    }
     const copy = withSeoCopyOverride(pathname, expected.generatedTitle, "Opis z bazy, który nie może trafić do meta.");
     assert.equal(copy.preserveDescription, true);
     assert.equal(copy.title, expected.title ?? expected.generatedTitle);
-    assert.equal(copy.description, expected.description);
+    assert.equal(applyFormatEpisodeCount(copy.description ?? "", listingTotal), expected.description);
     const meta = contentMetadata({
       title: copy.title,
-      description: copy.description,
+      description: emitted,
       fallbackDescription: "Fallback, którego nie wolno użyć.",
       pathname,
       page: pathname === "/format/zero-presji" ? 2 : 1,
@@ -245,7 +266,7 @@ test("hand-written SEO overrides are emitted exactly", () => {
   const zero = contentMetadata({
     title: withSeoCopyOverride(
       "/format/zero-presji",
-      "Zero Presji Show — odcinki i nagrania",
+      "Zero Presji Show — odcinki, goście",
       null,
     ).title,
     description: SEO_OVERRIDE_EXPECTATIONS["/format/zero-presji"]?.description,
@@ -275,15 +296,15 @@ test("hand-written SEO overrides are emitted exactly", () => {
   assert.equal(kept.twitter?.description, long);
   assert.notEqual(kept.description, clipDescription(long, "fallback"));
 
-  const untouched = withSeoCopyOverride("/format/wahanie", "Wahanie — odcinki i nagrania", "Opis formatu.");
+  const untouched = withSeoCopyOverride("/format/wahanie", "Wahanie — odcinki, goście", "Opis formatu.");
   assert.equal(untouched.preserveDescription, false);
-  assert.equal(untouched.title, "Wahanie — odcinki i nagrania");
+  assert.equal(untouched.title, "Wahanie — odcinki, goście");
   assert.equal(untouched.description, "Opis formatu.");
 
   const format = readFileSync(new URL("../app/format/[slug]/screen.tsx", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../app/standuper/[slug]/page.tsx", import.meta.url), "utf8");
   const qFormat = readFileSync(new URL("../app/q/format/[slug]/page.tsx", import.meta.url), "utf8");
-  assert.match(format, /withSeoCopyOverride\(\s*`\/format\/\$\{show\.slug\}`,\s*`\$\{show\.name\} \\u2014 odcinki i nagrania`,\s*show\.description,/);
+  assert.match(format, /withSeoCopyOverride\(\s*`\/format\/\$\{show\.slug\}`,\s*`\$\{show\.name\} \\u2014 odcinki, goście`,\s*show\.description,/);
   assert.match(format, /preserveDescription: copy\.preserveDescription/);
   assert.match(format, /\{show\.description\}/);
   assert.match(profile, /withSeoCopyOverride\(/);
@@ -291,6 +312,81 @@ test("hand-written SEO overrides are emitted exactly", () => {
   assert.match(profile, /bio: person\.bio/);
   assert.match(profile, /\{person\.bio\}/);
   assert.match(qFormat, /return formatMetadata\(slug, pageFromSearch\(query\.page\)\)/);
+  assert.match(format, /\{show\.name\}<span className="dot-accent">\.<\/span>/);
+  assert.doesNotMatch(format, /odcinki i nagrania/);
+});
+
+test("format descriptions use the listing total and stay within 160 characters", () => {
+  const zero = SEO_COPY_OVERRIDES["/format/zero-presji"]?.description ?? "";
+  const masz = SEO_COPY_OVERRIDES["/format/masz-minute"]?.description ?? "";
+  const zeroAt31 = applyFormatEpisodeCount(zero, 31);
+  const maszAt43 = applyFormatEpisodeCount(masz, 43);
+  assert.equal(
+    zeroAt31,
+    "Wszystkie odcinki Zero Presji Show: stand-up z gośćmi na żywo. Prowadzą Kacper Ruciński, Czarek Sikora i Wojciech Tremiszewski. 31 odcinków z lat 2025–2026.",
+  );
+  assert.equal(zeroAt31.length, 156);
+  assert.equal(odcinekLabel(31), "odcinków");
+  assert.equal(
+    maszAt43,
+    "Masz minutę: wszystkie odcinki stand-up z gośćmi, także sezon 4. Adam Sobaniec, Łukasz Kowalski, Mieszko Minkiewicz i Sebastian Rejent. 43 odcinki (2023–2026).",
+  );
+  assert.equal(maszAt43.length, 159);
+  assert.equal(odcinekLabel(43), "odcinki");
+  assert.equal(withSiteTitle("Zero Presji Show — odcinki stand-up, goście").length, 53);
+  assert.equal(withSiteTitle("Masz minutę — odcinki stand-up, goście").length, 48);
+
+  const zeroAbsent =
+    "Wszystkie odcinki Zero Presji Show: stand-up z gośćmi na żywo. Prowadzą Kacper Ruciński, Czarek Sikora i Wojciech Tremiszewski. Lata 2025–2026.";
+  const maszAbsent =
+    "Masz minutę: wszystkie odcinki stand-up z gośćmi, także sezon 4. Adam Sobaniec, Łukasz Kowalski, Mieszko Minkiewicz i Sebastian Rejent. Lata 2023–2026.";
+  for (const missing of [null, undefined, 0, -1, 1.5, Number.NaN]) {
+    assert.equal(applyFormatEpisodeCount(zero, missing), zeroAbsent);
+    assert.equal(applyFormatEpisodeCount(masz, missing), maszAbsent);
+  }
+
+  const totals = [1, 2, 4, 5, 11, 12, 21, 22, 31, 32, 43, 44, 45, 99, 100, 101, 1000, 1_000_000];
+  for (const [template, years] of [
+    [zero, "2025\u20132026"],
+    [masz, "2023\u20132026"],
+  ] as const) {
+    for (const total of totals) {
+      const text = applyFormatEpisodeCount(template, total);
+      assert.equal(text.length <= 160, true, `${years} ${total} is ${text.length}`);
+      assert.equal(text.includes(FORMAT_EPISODE_COUNT_TOKEN), false);
+      assert.equal(text.includes(years), true);
+      assert.equal(text.includes("na parska."), false);
+      assert.equal(text.includes(" — parska."), false);
+      const counted = text.match(/(\d+) odc(?:inków|inki|inek)/);
+      const phrase = `${total} ${odcinekLabel(total)}`;
+      const fits = template.replaceAll(FORMAT_EPISODE_COUNT_TOKEN, phrase).length <= 160;
+      if (fits) {
+        assert.equal(counted?.[1], String(total), text);
+        assert.equal(text.includes(phrase), true);
+      } else {
+        assert.equal(counted, null, text);
+      }
+    }
+  }
+
+  const litosci = SEO_COPY_OVERRIDES["/format/litosci"]?.description ?? "";
+  assert.equal(applyFormatEpisodeCount(litosci, 31), litosci);
+  assert.equal(litosci.includes(FORMAT_EPISODE_COUNT_TOKEN), false);
+
+  const format = readFileSync(new URL("../app/format/[slug]/screen.tsx", import.meta.url), "utf8");
+  const metaFn = format.slice(
+    format.indexOf("export async function formatMetadata"),
+    format.indexOf("export async function generateMetadata"),
+  );
+  assert.match(metaFn, /getShowEpisodesPage\(\s*show\.slug,\s*PUBLIC_LISTING_PAGE_SIZE,/);
+  assert.match(metaFn, /total = episodes\.total/);
+  assert.match(metaFn, /applyFormatEpisodeCount\(description, total\)/);
+  assert.ok(metaFn.indexOf("getShowEpisodesPage") < metaFn.indexOf("episodes.total"));
+  assert.ok(metaFn.indexOf("episodes.total") < metaFn.indexOf("applyFormatEpisodeCount"));
+  assert.ok(metaFn.indexOf("applyFormatEpisodeCount") < metaFn.indexOf("contentMetadata"));
+  assert.doesNotMatch(metaFn, /31 odcink/);
+  assert.doesNotMatch(metaFn, /43 odcink/);
+  assert.match(format, /catalogTotal: episodes\.total/);
 });
 
 test("public metadata is unique, canonical, and branded once", () => {
