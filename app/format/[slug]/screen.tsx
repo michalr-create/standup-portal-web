@@ -4,7 +4,12 @@ import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { getAllShows, getShowBySlug, getShowEpisodesPage } from "@/lib/data";
 import { showAliasTarget } from "@/lib/slug-alias-lookup";
 import { slugRedirectPath } from "@/lib/slug-redirect";
-import { contentMetadata, withSeoCopyOverride } from "@/lib/seo";
+import {
+  applyFormatEpisodeCount,
+  contentMetadata,
+  FORMAT_EPISODE_COUNT_TOKEN,
+  withSeoCopyOverride,
+} from "@/lib/seo";
 import JsonLd from "@/app/components/JsonLd";
 import { formatPageGraph } from "@/lib/jsonld";
 import ProgramCatalog from "@/app/components/ProgramCatalog";
@@ -53,13 +58,29 @@ export async function formatMetadata(slug: string, page: number): Promise<Metada
   }
   const copy = withSeoCopyOverride(
     `/format/${show.slug}`,
-    `${show.name} \u2014 odcinki i nagrania`,
+    `${show.name} \u2014 odcinki, goście`,
     show.description,
   );
+  let description = copy.description;
+  if (typeof description === "string" && description.includes(FORMAT_EPISODE_COUNT_TOKEN)) {
+    const safePage = Number.isFinite(page) && page > 1 ? Math.floor(page) : 1;
+    let total: number | null = null;
+    try {
+      const episodes = await getShowEpisodesPage(
+        show.slug,
+        PUBLIC_LISTING_PAGE_SIZE,
+        (safePage - 1) * PUBLIC_LISTING_PAGE_SIZE,
+      );
+      total = episodes.total;
+    } catch {
+      total = null;
+    }
+    description = applyFormatEpisodeCount(description, total);
+  }
   return contentMetadata({
     title: copy.title,
-    description: copy.description,
-    fallbackDescription: `Nagrania i odcinki formatu ${show.name} w polskim stand-upie.`,
+    description,
+    fallbackDescription: `Wszystkie odcinki formatu ${show.name} w jednym miejscu \u2014 polski stand-up z gośćmi.`,
     pathname: `/format/${show.slug}`,
     page,
     preserveDescription: copy.preserveDescription,

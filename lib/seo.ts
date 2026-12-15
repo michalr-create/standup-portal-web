@@ -2,6 +2,7 @@ import type { Metadata, MetadataRoute } from "next";
 import { CITY_LANDINGS, cityLandingBySlug } from "./city-landings.ts";
 import { OPEN_MIC_CITIES } from "./open-mic-cities.ts";
 import { isPublicContentSlug, PUBLIC_SLUG } from "./slugify.ts";
+import { odcinekLabel } from "./view-count.ts";
 import { youtubePlayerUrl } from "./youtube.ts";
 
 /** Canonical origin. Public URLs stay on the apex host, never www. */
@@ -180,20 +181,27 @@ export type SeoCopyOverride = {
 };
 
 /**
+ * Placeholder in two format descriptions. `formatMetadata` replaces it with
+ * the listing total (`episodes.total` from `getShowEpisodesPage`).
+ */
+export const FORMAT_EPISODE_COUNT_TOKEN = "{count}";
+
+/**
  * Hand-written meta copy for a few URLs. Titles omit the layout suffix;
  * `withSiteTitle` adds it for the document title and the social tags.
  * Descriptions are the Google wording and are not clipped.
+ * Zero Presji and Masz minutę keep `{count}` until the format page fills it.
  */
 export const SEO_COPY_OVERRIDES: Readonly<Record<string, SeoCopyOverride>> = {
   "/format/zero-presji": {
-    title: "Zero Presji Show — odcinki stand-up",
+    title: "Zero Presji Show — odcinki stand-up, goście",
     description:
-      "Zero Presji Show — odcinki stand-up z gośćmi. Prowadzą Kacper Ruciński, Czarek Sikora i Wojciech Tremiszewski; nagrania z lat 2025–2026 oglądaj na parska.",
+      "Wszystkie odcinki Zero Presji Show: stand-up z gośćmi na żywo. Prowadzą Kacper Ruciński, Czarek Sikora i Wojciech Tremiszewski. {count} z lat 2025–2026.",
   },
   "/format/masz-minute": {
-    title: "Masz minutę — program komediowy, odcinki",
+    title: "Masz minutę — odcinki stand-up, goście",
     description:
-      "„Masz minutę” to program komediowy z gośćmi. Grają Adam Sobaniec, Łukasz Kowalski, Mieszko Minkiewicz i Sebastian Rejent. Odcinki z lat 2023–2026 na parska.",
+      "Masz minutę: wszystkie odcinki stand-up z gośćmi, także sezon 4. Adam Sobaniec, Łukasz Kowalski, Mieszko Minkiewicz i Sebastian Rejent. {count} (2023–2026).",
   },
   "/format/litosci": {
     title: "Litości — improwizowany stand-up, odcinki",
@@ -201,13 +209,19 @@ export const SEO_COPY_OVERRIDES: Readonly<Record<string, SeoCopyOverride>> = {
       "„Litości” — improwizowany stand-up na żywo, z publicznością. Regularnie grają Łukasz Wolski, Krzysztof Kasparek i Tomek Machnicki. Odcinki z lat 2023–2026.",
   },
   "/standuper/adam-gajda": {
+    title: "Adam Gajda — stand-up, Nadzieja polskiej wsi",
     description:
-      "Adam Gajda — polski stand-uper. Zobacz nagrania jego stand-upu, m.in. „Żółwik” z Festiwalu Komedii SZPAK, oraz występy w „Litości” i podcaście BITy.",
+      "Adam Gajda z Łaska, autor programu „Nadzieja polskiej wsi”. Na parska.pl są m.in. „Żółwik” z festiwalu SZPAK oraz występy w „Litości” i podcaście BITy.",
   },
   "/standuper/bartosz-gajda": {
     title: "Bartosz Gajda — stand-up, programy i występy",
     description:
       "Bartosz Gajda — programy „Nie jestem frajerem” (2020), „Stand up dla 40-latka” (2024) i „Cienka czerwona linia” (2026). Nagrania i terminy występów na parska.",
+  },
+  "/standuper/sebastian-rejent": {
+    title: "Sebastian Rejent — stand-up, Ku lepszej Polsce",
+    description:
+      "Sebastian Rejent jeździ z programem „Ku lepszej Polsce”. Na parska.pl nagrania „Voilà” (2022), „Optima Forma” (2023) i terminy, też z Kowalskim i Zalewskim.",
   },
 };
 
@@ -226,6 +240,46 @@ export function withSeoCopyOverride(
     description: override.description,
     preserveDescription: true,
   };
+}
+
+/**
+ * Polish noun for a format listing total.
+ * 1 odcinek, 43 odcinki, 31 odcinków. Only exactly 1 is singular.
+ */
+function episodeCountPhrase(total: number | null | undefined): string | null {
+  if (typeof total !== "number" || !Number.isInteger(total) || total < 1) return null;
+  return `${total} ${odcinekLabel(total)}`;
+}
+
+/** Years stay; the episode number is left off. */
+function descriptionWithoutEpisodeCount(description: string): string {
+  const token = FORMAT_EPISODE_COUNT_TOKEN;
+  const without = description
+    .replaceAll(`${token} z lat `, "Lata ")
+    .replaceAll(`${token} (`, "Lata ")
+    .replace(/(\d{4})\)\./g, "$1.");
+  if (!without.includes(token)) return without;
+  return without.replaceAll(token, "").replace(/[ \t]{2,}/g, " ").trim();
+}
+
+/**
+ * Fill `{count}` from the format page's episode total.
+ * The number is that listing total. The noun is 31 odcinków / 43 odcinki.
+ * A missing total, or a phrase longer than 160 characters, drops the number
+ * and keeps the years.
+ */
+export function applyFormatEpisodeCount(
+  description: string,
+  episodeTotal: number | null | undefined,
+): string {
+  const token = FORMAT_EPISODE_COUNT_TOKEN;
+  if (!description.includes(token)) return description;
+  const phrase = episodeCountPhrase(episodeTotal);
+  if (phrase) {
+    const filled = description.replaceAll(token, phrase);
+    if (filled.length <= META_DESCRIPTION_MAX) return filled;
+  }
+  return descriptionWithoutEpisodeCount(description);
 }
 
 /** Positive listing page. Missing, `1`, and invalid values stay on page 1. */
@@ -368,6 +422,18 @@ function titleMentionsPerson(title: string, name: string): boolean {
   const person = name.trim().toLowerCase();
   if (!person) return false;
   return title.toLowerCase().includes(person);
+}
+
+/**
+ * Profile document title without the layout's " — parska." suffix.
+ * `upcomingCount` is the same figure as the profile tour: `countUpcomingEventsForPerson`
+ * (cancelled dates omitted, only dates from now). A positive count says terminy;
+ * zero does not. The generic template names no year and no program — those stay
+ * in `SEO_COPY_OVERRIDES`, which replace this title when a pathname sets one.
+ */
+export function personDocumentTitle(name: string, upcomingCount: number): string {
+  const tail = upcomingCount > 0 ? "stand-up, nagrania i terminy" : "stand-up i nagrania";
+  return `${name} \u2014 ${tail}`;
 }
 
 /** Document title without the layout's " — parska." suffix. */
